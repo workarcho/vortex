@@ -63,7 +63,7 @@ func _build_buttons() -> void:
 	if not opened:
 		var a := ProfileSlots.active
 		var label := FtlData.tr_id("profile_button").replace("\\1", str(a + 1)).replace("\\2", str(_cache[a].pct))
-		buttons["corner"] = {"rect": Rect2(CORNER_AT, Vector2(FtlData.ftl_text_width(62, label) + 28, CORNER_H)),
+		buttons["corner"] = {"rim": true, "rect": Rect2(CORNER_AT, Vector2(FtlData.ftl_text_width(62, label) + 28, CORNER_H)),
 			"font": 62, "label": label}
 		return
 	for i in ProfileSlots.COUNT:
@@ -72,13 +72,13 @@ func _build_buttons() -> void:
 		var y := r.position.y + (ROW_BOX_H - 3 * BTN_H - 2 * 7) / 2.0
 		var act := i == ProfileSlots.active
 		var c: Dictionary = _cache[i]
-		buttons["select:%d" % i] = {"rect": Rect2(x, y, BTN_W, BTN_H), "font": 62,
+		buttons["select:%d" % i] = {"rim": true, "rect": Rect2(x, y, BTN_W, BTN_H), "font": 62,
 			"label": FtlData.tr_id("profile_active" if act else "profile_select"), "state": "selected" if act else "on"}
-		buttons["unlock:%d" % i] = {"rect": Rect2(x, y + BTN_H + 7, BTN_W, BTN_H), "font": 62,
+		buttons["unlock:%d" % i] = {"rim": true, "rect": Rect2(x, y + BTN_H + 7, BTN_W, BTN_H), "font": 62,
 			"label": FtlData.tr_id("profile_unlock_all"), "state": "off" if int(c.pct) >= 100 else "on"}
-		buttons["delete:%d" % i] = {"rect": Rect2(x, y + 2 * (BTN_H + 7), BTN_W, BTN_H), "font": 62,
+		buttons["delete:%d" % i] = {"rim": true, "rect": Rect2(x, y + 2 * (BTN_H + 7), BTN_W, BTN_H), "font": 62,
 			"label": FtlData.tr_id("profile_delete"), "state": "on" if c.used or c.run else "off"}
-	buttons["close"] = {"rect": Rect2(PANEL.get_center().x - 70, PANEL.end.y - 44, 140, BTN_H), "font": 62,
+	buttons["close"] = {"rim": true, "rect": Rect2(PANEL.get_center().x - 70, PANEL.end.y - 44, 140, BTN_H), "font": 62,
 		"label": FtlData.tr_id("profile_close")}
 
 

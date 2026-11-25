@@ -67,18 +67,29 @@ func hide_screen() -> void:
 
 func _build_buttons() -> void:
 	buttons.clear()
+	# OptionsScreen::OnInit: CLOSE 103×32 cornerInset 4 font 63, SetBaseImage(store_close_base, (−23, −7), min 103),
+	# SetAutoWidth(true, false, margin 3) → width max(103, text + 6); DELETE PROFILE 131×60 cornerInset 8,
+	# SetBaseImage(button_deleteprofile_base, (−15, −15), min 131), SetAutoWidth(true, true, margin 4).
 	var close := FtlData.tr_id("button_close")
-	var cw := maxi(103, FtlData.ftl_text_width(63, close) + 24)  # SetAutoWidth(true, false, 3, 0) on 103×32
+	var cw := maxi(103, FtlData.ftl_text_width(63, close) + 6)
 	buttons["close"] = {"rect": Rect2(POS.x + 700 - cw, POS.y + 301, cw, 32), "label": close, "font": 63,
-		"base": "storeUI/store_close_base.png", "base_off": Vector2(-23, -7)}
-	buttons["wipe"] = {"rect": Rect2(258, 480, 131, 60), "label": FtlData.tr_id("button_delete_profile").replace("\\n", "\n"),
-		"font": 63, "line_h": 26, "y_off": -2, "base": "optionsUI/button_deleteprofile_base.png", "base_off": Vector2(-15, -15)}
-	var mw := FtlData.ftl_text_width(62, "MOD OPTIONS") + 24
-	buttons["mods"] = {"rect": Rect2(POS.x + 692 - mw, 498, mw, 28), "label": "MOD OPTIONS", "font": 62}
+		"corner": 4, "base": "storeUI/store_close_base.png", "base_off": Vector2(-23, -7), "base_min": 103}
+	var wl := FtlData.tr_id("button_delete_profile").replace("\\n", "\n")
+	var ww := 131
+	for line in wl.split("\n"):
+		ww = maxi(ww, FtlData.ftl_text_width(63, line) + 8)
+	buttons["wipe"] = {"rect": Rect2(258 + 131 - ww, 480, ww, 60), "label": wl, "font": 63, "line_h": 26,
+		"y_off": -2, "corner": 8, "base": "optionsUI/button_deleteprofile_base.png", "base_off": Vector2(-15, -15),
+		"base_min": 131}
+	# Ours (not FTL): MOD OPTIONS (and CALIBRATE HUD on touch): plates in a drawn slot (MenuDraw.button_slot).
+	var mw := maxi(103, FtlData.ftl_text_width(63, "MOD OPTIONS") + 6)
+	buttons["mods"] = {"rect": Rect2(POS.x + 700 - mw, 498, mw, 32), "label": "MOD OPTIONS", "font": 63,
+		"corner": 4, "slot": true}
 	if TooltipService.touch:
 		var cal := FtlData.tr_id("calibrate_hud").to_upper()
-		var kw := FtlData.ftl_text_width(62, cal) + 24
-		buttons["calibrate_hud"] = {"rect": Rect2(POS.x + 692 - kw, 536, kw, 28), "label": cal, "font": 62}
+		var kw := maxi(103, FtlData.ftl_text_width(63, cal) + 6)
+		buttons["calibrate_hud"] = {"rect": Rect2(POS.x + 700 - kw, 556, kw, 32), "label": cal, "font": 63,
+			"corner": 4, "slot": true}
 
 
 static func slider_box(which: String) -> Rect2:
@@ -211,9 +222,6 @@ func _draw() -> void:
 			Color.WHITE, FtlFont.Align.CENTER)
 		MenuDraw.slide_bar(self, slider_box(s), marker_rect(s), hover == s or _drag == s)
 	for nm in buttons:
-		var b: Dictionary = buttons[nm]
-		if b.has("base"):
-			MenuDraw.img(self, String(b.base), (b.rect as Rect2).position + (b.base_off as Vector2))
-		MenuDraw.text_button(self, b, hover == nm)
+		MenuDraw.text_button(self, buttons[nm], hover == nm)  # base image first, then the plate
 	if message != "":
 		FtlData.draw_ftl_text(self, 13, message, Vector2(640, 600), MenuDraw.COL_SELECT, FtlFont.Align.CENTER)

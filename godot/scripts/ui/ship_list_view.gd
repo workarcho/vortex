@@ -161,7 +161,8 @@ func _build() -> void:
 	x += tw + 30
 	for k in 3:
 		var st := "selected" if k == shown_type else "on"
-		buttons["type%d" % k] = {"rect": Rect2(x, 120, bw, 26), "label": labels[k], "font": 62, "state": st}
+		buttons["type%d" % k] = {"rect": Rect2(x, 120, bw, 26), "label": labels[k], "font": 62, "state": st,
+			"corner": 3}  # ShipSelect::Open: type buttons cornerInset 3
 		x += bw + 4
 	for i in 10:
 		var id: int = TitleState.SHIP_ORDER[i]

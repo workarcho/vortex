@@ -79,18 +79,20 @@ func rebuild() -> void:
 func _build_buttons() -> void:
 	buttons.clear()
 	var close := FtlData.tr_id("button_close")
-	var cw := maxi(103, FtlData.ftl_text_width(63, close) + 24)  # SetAutoWidth(true, false, 3, 0)
-	buttons["close"] = {"rect": Rect2(1190 - cw, 619, cw, 32), "label": close, "font": 63,
-		"base": "storeUI/store_close_base.png", "base_off": Vector2(-23, -7)}
+	var cw := maxi(103, FtlData.ftl_text_width(63, close) + 6)  # SetAutoWidth(true, false, margin 3), min 103
+	buttons["close"] = {"rect": Rect2(1190 - cw, 619, cw, 32), "label": close, "font": 63, "corner": 4,
+		"base": "storeUI/store_close_base.png", "base_off": Vector2(-23, -7), "base_min": 103}
+	# ControlsScreen::OnInit: DEFAULTS 165×32 cornerInset 4 font 63, SetBaseImage(defaults_base, (−23, −7), min 165),
+	# SetAutoWidth(true, false, margin 3).
 	var dl := FtlData.tr_id("button_defaults")
-	var dw := maxi(165, FtlData.ftl_text_width(63, dl) + 24)
-	buttons["defaults"] = {"rect": Rect2(160, 619, dw, 32), "label": dl, "font": 63,
-		"base": "optionsUI/defaults_base.png", "base_off": Vector2(-23, -7)}
+	var dw := maxi(165, FtlData.ftl_text_width(63, dl) + 6)
+	buttons["defaults"] = {"rect": Rect2(160, 619, dw, 32), "label": dl, "font": 63, "corner": 4,
+		"base": "optionsUI/defaults_base.png", "base_off": Vector2(-23, -7), "base_min": 165}
 	var n := pages()
 	if n > 1:
 		for i in n:
 			buttons["page:%d" % i] = {"rect": Rect2(LEFT.position.x + 17 + 36 * i, LEFT.end.y - 34, 30, 24),
-				"label": str(i + 1), "font": 62, "state": "selected" if i == page else "on"}
+				"label": str(i + 1), "font": 62, "state": "selected" if i == page else "on", "rim": true}
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
@@ -354,10 +356,7 @@ func _draw() -> void:
 				elif bool(it.gameplay):
 					_tag("applies next run" if Settings.is_frozen(id) else "gameplay", r)
 	for nm in buttons:
-		var b: Dictionary = buttons[nm]
-		if b.has("base"):
-			MenuDraw.img(self, String(b.base), (b.rect as Rect2).position + (b.base_off as Vector2))
-		MenuDraw.text_button(self, b, hover == nm)
+		MenuDraw.text_button(self, buttons[nm], hover == nm)  # base image first, then the plate
 
 
 func _tag(t: String, line: Rect2) -> void:

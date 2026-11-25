@@ -36,7 +36,7 @@ func _layout() -> void:
 		label = FtlData.tr_id("wallpaper_button_busy").replace("\\1", str(int(maker.progress() * 100)))
 		st = "off"
 	var w := FtlData.ftl_text_width(62, label) + 28
-	button = {"rect": Rect2(CORNER_X, HudLayout.FRAME.y - CORNER_BOTTOM - CORNER_H, w, CORNER_H), "font": 62,
+	button = {"rim": true, "rect": Rect2(CORNER_X, HudLayout.FRAME.y - CORNER_BOTTOM - CORNER_H, w, CORNER_H), "font": 62,
 		"label": label, "state": st}
 
 

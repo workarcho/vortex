@@ -7,14 +7,21 @@ extends RefCounted
 const COL_ON := Color8(235, 245, 229)  # COLOR_BUTTON_ON
 const COL_SELECT := Color8(255, 230, 94)  # COLOR_BUTTON_SELECT (hover; rendered-selected)
 const COL_TEXT := Color8(25, 49, 51)  # COLOR_BUTTON_TEXT
-const COL_OFF := Color8(110, 110, 110)  # inactive TextButton [inferred]
+const COL_OFF := Color8(164, 171, 160)  # COLOR_BUTTON_OFF (TextButton::InitPrimitives colors[0]; inactive plate)
 const COL_OUTLINE := Color(0.784, 0.784, 0.784)  # CAchievement outline, style 0
 ## Ship ids (TitleState.SHIP_BLUEPRINTS order) whose ship list entry has the quest "!" marker [screenshot 39].
 const QUEST_SHIPS := [1, 2, 4, 5, 6, 7, 8]
 
 
-## TextButton::OnRender: chamfered plate (light; yellow when hovered or rendered selected; grey when inactive)
-## with a dark rim, label centred (y = centre − lineHeight / 2) in COLOR_BUTTON_TEXT.
+## TextButton::OnRender (@ 0x577750) / InitPrimitives (@ 0x577040): first the optional base image
+## (SetBaseImage: `b.base` at rect.position + `b.base_off`, stretched for auto-width buttons, see `button_base`),
+## then the plate: a single solid colour (light COLOR_BUTTON_ON; COLOR_BUTTON_SELECT when hovered or rendered
+## selected; COLOR_BUTTON_OFF when inactive) with stepped corners of `b.corner` px (cornerInset, default 4): one
+## 1 px row per step, each row 1 px narrower per side towards the edge, then the full-width middle block. There is
+## NO outline in the button itself: the dark ring around FTL's buttons is part of the art they sit on (the menu
+## box, `escape_main.png`, `box_shipselect.png`, the base image, ...). `b.rim` (ours, not FTL) adds a 2 px
+## COLOR_BUTTON_TEXT ring inside the plate for our own buttons that have no art behind them. Label centred
+## (y = centre − lineHeight / 2) in COLOR_BUTTON_TEXT.
 static func text_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 	var r: Rect2 = b.rect
 	var st := String(b.get("state", "on"))
@@ -24,9 +31,16 @@ static func text_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 	elif hot or st == "selected":
 		fill = COL_SELECT
 	fill = b.get("fill", fill)  # per-button colours (SetActiveColor / SetSelectedColor)
-	var c := 4.0
-	ci.draw_colored_polygon(_chamfer(r, c), COL_TEXT)
-	ci.draw_colored_polygon(_chamfer(r.grow(-2), c - 1), fill)
+	if b.has("base"):
+		button_base(ci, String(b.base), r, b.get("base_off", Vector2.ZERO), int(b.get("base_min", 0)))
+	var c := int(b.get("corner", 4))
+	if b.get("slot", false):
+		button_slot(ci, r, c)
+	if b.get("rim", false):
+		stepped_plate(ci, r, c, COL_TEXT)
+		stepped_plate(ci, r.grow(-2), maxi(c - 1, 0), fill)
+	else:
+		stepped_plate(ci, r, c, fill)
 	var f := int(b.get("font", 62))
 	var label := String(b.get("label", ""))
 	var lines := label.count("\n") + 1
@@ -37,6 +51,54 @@ static func text_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 		y += lh
 
 
+## TextButton::InitPrimitives plate (GL_CreateMultiRectPrimitive): for i = corner .. 1 a 1 px row at
+## (x + i, y + corner − i) and (x + i, bottom − 1 − (corner − i)), w − 2i wide, then (x, y + corner, w,
+## h − 2·corner). Whole frame pixels: under the PC canvas scale every edge lands on the same device pixel as the
+## art texels around it.
+static func stepped_plate(ci: CanvasItem, r: Rect2, corner: int, col: Color) -> void:
+	r = Rect2(r.position.round(), r.size.round())
+	corner = clampi(corner, 0, int(minf(r.size.x, r.size.y) / 2.0))
+	for i in range(corner, 0, -1):
+		var k := corner - i
+		ci.draw_rect(Rect2(r.position.x + i, r.position.y + k, r.size.x - 2 * i, 1), col)
+		ci.draw_rect(Rect2(r.position.x + i, r.end.y - 1 - k, r.size.x - 2 * i, 1), col)
+	ci.draw_rect(Rect2(r.position.x, r.position.y + corner, r.size.x, r.size.y - 2 * corner), col)
+
+
+## Ours (not FTL), for our own buttons that stand alone: the look of a vanilla button slot drawn around `r` — the
+## options band (cyan glow, COLOR_BUTTON_ON chamfered band) 8 px out, then the 4 px dark ring of the menu art's
+## slots (the escape_main.png ring colours, outermost first), so the plate sits in it like FTL's buttons do.
+const SLOT_RING := [Color8(60, 95, 97), Color8(52, 78, 80), Color8(43, 61, 62), Color8(37, 48, 48)]
+
+
+static func button_slot(ci: CanvasItem, r: Rect2, corner: int) -> void:
+	r = Rect2(r.position.round(), r.size.round())
+	options_band(ci, r.grow(8))
+	for i in 4:
+		stepped_plate(ci, r.grow(4 - i), corner + 4 - i, SLOT_RING[i])
+
+
+## TextButton base image (SetBaseImage(image, offset, minWidth); drawn by InitPrimitives at position + offset).
+## While the button is wider than `min_w` (auto width), the image is cut at floor(width · 0.5): the left half,
+## its texel column at the cut stretched over (button width − min_w), then the right half; otherwise drawn as is.
+static func button_base(ci: CanvasItem, rel: String, r: Rect2, off: Vector2, min_w := 0) -> void:
+	var t := FtlData.texture("img/" + rel)
+	if t == null:
+		return
+	var p := r.position + off
+	var extra := int(r.size.x) - min_w
+	if min_w <= 0 or extra <= 0:
+		ci.draw_texture(t, p)
+		return
+	var tw := t.get_width()
+	var th := t.get_height()
+	var half := floori(tw * 0.5)
+	ci.draw_texture_rect_region(t, Rect2(p.x, p.y, half, th), Rect2(0, 0, half, th))
+	ci.draw_texture_rect_region(t, Rect2(p.x + half, p.y, extra, th), Rect2(half, 0, 1, th))
+	ci.draw_texture_rect_region(t, Rect2(p.x + half + extra, p.y, tw - half, th), Rect2(half, 0, tw - half, th))
+
+
+## Polygon chamfer (straight 45° cut corners) for the larger frames (options band / panel fallback).
 static func _chamfer(r: Rect2, c: float) -> PackedVector2Array:
 	return PackedVector2Array([r.position + Vector2(c, 0), Vector2(r.end.x - c, r.position.y),
 		Vector2(r.end.x, r.position.y + c), r.end - Vector2(0, c), r.end - Vector2(c, 0),

@@ -268,8 +268,15 @@ func _draw_info(ci: CanvasItem) -> void:
 
 # ------------------------------------------------------------------ buttons
 
+## TextButton cornerInset per button (ShipBuilder::Open; CrewCustomizeBox::SetCustomizeMode for RENAME / ACCEPT)
+## [exe]: START, RENAME and the layout buttons 6; DISABLED / ENABLED and the crew RENAME / ACCEPT 3; the others 4.
+const CORNERS := {"start": 6, "rename": 6, "type0": 6, "type1": 6, "type2": 6, "ae_off": 3, "ae_on": 3,
+	"crew_rename": 3, "crew_accept": 3}
+
+
 func _btn(nm: String, r: Rect2, intent: Dictionary, label: String, font := 62, state := "on") -> void:
-	buttons[nm] = {"rect": r, "intent": intent, "label": label, "font": font, "state": state}
+	buttons[nm] = {"rect": r, "intent": intent, "label": label, "font": font, "state": state,
+		"corner": CORNERS.get(nm, 4)}
 
 
 func _build_buttons() -> void:
@@ -296,7 +303,7 @@ func _build_buttons() -> void:
 	_btn("list", Rect2(lx, 145, lw, 28), {}, FtlData.tr_id("ship_list_button"), 62)
 	_btn("left", Rect2(lx - 37, 145, 32, 28), T.make(T.PREV_SHIP), "", 0)
 	_btn("right", Rect2(lx + lw + 5, 145, 32, 28), T.make(T.NEXT_SHIP), "", 0)
-	var rw := FtlData.ftl_text_width(62, FtlData.tr_id("ship_random_button")) + 16
+	var rw := FtlData.ftl_text_width(62, FtlData.tr_id("ship_random_button")) + 8  # ShipBuilder::Open: text + 8
 	_btn("random", Rect2(95 - rw / 2, 178, rw, 32), T.make(T.RANDOM_SHIP), FtlData.tr_id("ship_random_button"), 62)
 	# Layout: A (32,248) B (77,248) C (122,248) 36×34 font 63; crystal / lanius: A, B shifted +22, no C.
 	var shift := 0 if title.has_type_c() else 22

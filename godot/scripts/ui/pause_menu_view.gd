@@ -1,8 +1,11 @@
 class_name PauseMenuView
 extends Control
 ## The in-game Esc menu (MenuScreen, rules/main_menu.md §6). `optionsUI/escape_main.png` (162×295) centred on
-## (490,360) → position (409,213); seven TextButtons 128×24 font 62 at position + (17, 18 / 69 / 106 / 143 / 180 /
-## 217 / 254): CONTINUE, MAIN MENU, HANGAR, RESTART, OPTIONS, CONTROLS, SAVE+QUIT [exe]. Status boxes
+## (490,360) → position (409,213); seven TextButtons (cornerInset 4) font 62 at position + (17, 18 / 69 / 106 / 143 /
+## 180 / 217 / 254): CONTINUE, MAIN MENU, HANGAR, RESTART, OPTIONS, CONTROLS, SAVE+QUIT [exe]. Width: menuWidth − 34,
+## menuWidth = max(162, widest label (font 62) + 40) (MenuScreen::OnLanguageChange); the box art is drawn in three
+## parts (left 81 px, texel column 81 stretched to menuWidth − 161, right 80 px; MenuScreen::OnRender). The plates
+## fill the dark slots of the art (4 px inside them); the art's slots are the buttons' dark rims. Status boxes
 ## (`info_difficulty.png`, `info_dlc.png` 3 px apart, `info_achievements.png` below): labels font 13 COLOR_BUTTON_ON
 ## at +16, values font 62 COLOR_BUTTON_TEXT at +40, "Current Ship Achievements" at +90, ship achievements in
 ## the box (64 px ×3, then the 32 px victory / quest markers) [exe]; status position (614,244) and the icon
@@ -78,11 +81,20 @@ func open(diff: int, ae_on: bool, ship_blueprint: String) -> void:
 	queue_redraw()
 
 
+## MenuScreen::OnLanguageChange: the menu box width (the art's 162 px, wider for long labels).
+static func menu_width() -> int:
+	var w := 162
+	for nm in NAMES:
+		w = maxi(w, roundi(FtlData.ftl_text_width(62, FtlData.tr_id("escape_" + nm))) + 40)
+	return w
+
+
 func _build() -> void:
 	buttons.clear()
+	var mw := menu_width()
 	for i in NAMES.size():
-		buttons[NAMES[i]] = {"rect": Rect2(POS + Vector2(17, BUTTON_Y[i]), Vector2(128, 24)),
-			"label": FtlData.tr_id("escape_" + NAMES[i]), "font": 62}
+		buttons[NAMES[i]] = {"rect": Rect2(POS + Vector2(17, BUTTON_Y[i]), Vector2(mw - 34, 24)),
+			"label": FtlData.tr_id("escape_" + NAMES[i]), "font": 62, "corner": 4}
 
 
 func _gui_input(e: InputEvent) -> void:
@@ -177,7 +189,9 @@ func _send(nm: String) -> void:
 
 func _draw() -> void:
 	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.6))
-	MenuDraw.img(self, "optionsUI/escape_main.png", POS)
+	var mt := FtlData.texture("img/optionsUI/escape_main.png")
+	if mt:
+		MenuDraw.slices(self, mt, POS, [[0, 81, 81], [81, 1, menu_width() - 161], [82, 80, 80]])
 	for nm in buttons:
 		MenuDraw.text_button(self, buttons[nm], hover == nm)
 	# Status boxes: difficulty | AE content, then the current ship's achievements.

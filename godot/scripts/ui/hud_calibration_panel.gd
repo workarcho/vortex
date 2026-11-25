@@ -313,7 +313,7 @@ func _draw() -> void:
 	var tog: Rect2 = items["toggle"]  # the form factor saved for, left of HIDE / SHOW
 	FtlData.draw_ftl_text(self, LINE_FONT, _ff_text(), Vector2(tog.position.x - 10, title_at.y + 3), MenuDraw.COL_TEXT,
 		FtlFont.Align.RIGHT)
-	MenuDraw.text_button(self, {"rect": tog, "label": "SHOW" if collapsed else "HIDE", "font": 62}, hover == "toggle")
+	MenuDraw.text_button(self, {"rim": true, "rect": tog, "label": "SHOW" if collapsed else "HIDE", "font": 62}, hover == "toggle")
 	if collapsed:
 		return
 	var lh := FtlData.ftl_line_height(LINE_FONT)
@@ -328,20 +328,20 @@ func _draw() -> void:
 		var t := (value(g) - GameOptions.HUD_SCALE_MIN) / (GameOptions.HUD_SCALE_MAX - GameOptions.HUD_SCALE_MIN)
 		MenuDraw.slide_bar(self, box, MenuDraw.slide_marker(box, t), hot)
 		for k in ["minus:" + g, "plus:" + g]:
-			MenuDraw.text_button(self, {"rect": items[k], "label": "-" if k.begins_with("minus") else "+",
+			MenuDraw.text_button(self, {"rim": true, "rect": items[k], "label": "-" if k.begins_with("minus") else "+",
 				"font": STEP_FONT}, hover == k)
 		var vx: float = (items["plus:" + g] as Rect2).end.x + GAP
 		var auto := not live.has(g)  # automatic: "AUTO" (dim) under the value
 		var vy: float = cy - (lh if auto else lh / 2.0)
 		FtlData.draw_ftl_text(self, LINE_FONT, "x%.2f" % value(g), Vector2(vx, vy), Color.WHITE)
 		if auto:
-			FtlData.draw_ftl_text(self, LINE_FONT, "AUTO", Vector2(vx, vy + lh), MenuDraw.COL_OFF)
+			FtlData.draw_ftl_text(self, LINE_FONT, "AUTO", Vector2(vx, vy + lh), Color8(110, 110, 110))
 	if note_shown:
 		FtlData.draw_ftl_text(self, LINE_FONT, NOTE, Vector2(panel_rect.position.x + PAD,
 			panel_rect.position.y + PAD + ROW_STEP * GROUPS.size() + 2), MenuDraw.COL_SELECT, 0,
 			int(panel_rect.size.x - 2 * PAD))
 	for k in ["save", "reset", "back"]:
-		MenuDraw.text_button(self, {"rect": items[k], "label": k.to_upper(), "font": BUTTON_FONT}, hover == k)
+		MenuDraw.text_button(self, {"rim": true, "rect": items[k], "label": k.to_upper(), "font": BUTTON_FONT}, hover == k)
 
 
 ## First place: vertically centred, left of the weapons column when there is room for it there (phone column

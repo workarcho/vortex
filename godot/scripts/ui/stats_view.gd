@@ -84,12 +84,18 @@ func _build() -> void:
 		"image": "scoreUI/tab_shipbest" if left == 0 else "scoreUI/tab_topscores"}
 	buttons["tab_right"] = {"rect": Rect2(838, 38, 387, 53) if right == 0 else Rect2(651, 38, 193, 53),
 		"image": "scoreUI/tab_achieve" if right == 0 else "scoreUI/tab_stats"}
-	buttons["close"] = {"rect": Rect2(1086, 627, 138, 46), "label": FtlData.tr_id("button_close"), "font": 64,
-		"base": "scoreUI/score_close_box.png"}
+	# ScoreKeeper::OnInit: CLOSE (1086, 627) 138×46 cornerInset 8 font 64, SetAutoWidth(true, true, margin 4),
+	# SetBaseImage(score_close_box, (−15, −15), min 138): grows to the left for long labels.
+	var cl := FtlData.tr_id("button_close")
+	var cw := maxi(138, FtlData.ftl_text_width(64, cl) + 8)
+	buttons["close"] = {"rect": Rect2(1086 + 138 - cw, 627, cw, 46), "label": cl, "font": 64, "corner": 8,
+		"base": "scoreUI/score_close_box.png", "base_off": Vector2(-15, -15), "base_min": 138}
 	if more_enabled():
+		# Ours (not FTL): MORE STATS / BACK, a CLOSE-sized plate in a drawn slot (MenuDraw.button_slot), left of CLOSE.
 		var ml := "BACK" if more else "MORE STATS"
-		var mw := FtlData.ftl_text_width(62, ml) + 16
-		buttons["more"] = {"rect": Rect2(1060 - mw, 638, mw, 28), "label": ml, "font": 62}
+		var mw := maxi(103, FtlData.ftl_text_width(63, ml) + 6)
+		buttons["more"] = {"rect": Rect2(1086 + 138 - cw - 15 - 26 - mw, 634, mw, 32), "label": ml, "font": 63,
+			"corner": 4, "slot": true}
 	if more:
 		for k in ["tab_left", "tab_right"]:
 			buttons.erase(k)
@@ -100,14 +106,14 @@ func _build() -> void:
 		var lw := FtlData.ftl_text_width(62, lab) + 8
 		var x := LIST_CENTER.x - lw / 2.0 - 37
 		buttons["prev"] = {"rect": Rect2(x, LIST_CENTER.y, 32, 28), "arrow": true}
-		buttons["list"] = {"rect": Rect2(x + 37, LIST_CENTER.y, lw, 28), "label": lab, "font": 62}
+		buttons["list"] = {"rect": Rect2(x + 37, LIST_CENTER.y, lw, 28), "label": lab, "font": 62, "corner": 3}
 		buttons["next"] = {"rect": Rect2(x + 37 + lw + 5, LIST_CENTER.y, 32, 28), "arrow": true, "mirror": true}
 		for k in 3:
 			var avail := title == null or title.unlocked(ship_id, k)
 			if k == 2 and (ship_id == 8 or ship_id == TitleState.LANIUS):
 				continue
 			buttons["type%d" % k] = {"rect": Rect2(250 + 45 * k, 155, 36, 34),
-				"label": FtlData.tr_id("typebutton_" + "abc"[k]), "font": 63,
+				"label": FtlData.tr_id("typebutton_" + "abc"[k]), "font": 63, "corner": 7,
 				"state": "selected" if k == ship_type else ("on" if avail else "off")}
 	queue_redraw()
 
@@ -196,9 +202,7 @@ func _draw_buttons() -> void:
 		if b.has("arrow"):
 			MenuDraw.image_button(self, "customizeUI/button_arrow", b.rect, "on", hover == nm, b.get("mirror", false))
 			continue
-		if b.has("base"):
-			MenuDraw.img(self, String(b.base), (b.rect as Rect2).position - Vector2(15, 15))
-		MenuDraw.text_button(self, b, hover == nm)
+		MenuDraw.text_button(self, b, hover == nm)  # base image first, then the plate
 
 
 ## ScoreKeeper::SetupTopShip: the first three ship achievements at (410, 118), 70 px apart.
