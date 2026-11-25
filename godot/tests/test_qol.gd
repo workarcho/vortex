@@ -40,6 +40,7 @@ func _run() -> void:
 	_scanners()
 	await _speed()
 	await _cards()
+	await _fleet()
 	Settings.reset_user()
 
 
@@ -484,3 +485,118 @@ func _cards() -> void:
 	ev.release(Vector2(5, 5))
 	k[1].queue_free()
 	await get_tree().process_frame
+
+
+func _fleet_xs(r: RunState, v: StarMapView) -> Array:
+	return qol.fleet_forecast(r, v).map(func(e): return [int(e.n), float(e.x)])
+
+
+func _fleet() -> void:
+	print("Fleet forecast")
+	var FF: GDScript = qol.FleetForecast
+	var r := RunState.new_run(7)
+	var v := StarMapView.new()
+	add_child(v)
+	var pr := InputProfile.new(InputProfile.PC)
+	pr.run = r
+	v.setup(r, pr)
+	r.map_open = true
+	r.beacon().nebula = false
+	r.fleet.center.x = -3000.0  # far left: no edge covers the map within 8 jumps
+	r.fleet.pursuit_delay = 0
+	check("group OFF: no forecast", qol.fleet_forecast(r, v), [])
+	check("star_map_draw listened", Hooks.has_listeners(&"star_map_draw"), true)
+	group("qol_fleet", true)
+	var p1 := v.fleet_preview_center().x
+	var want := []
+	for n in range(2, 9):
+		want.append([n, p1 + (n - 1) * 64.0])
+	check("ON: jumps 2..8 at preview + (n - 1) x 64", _fleet_xs(r, v), want)
+	# Nebula sector (bNebulaMap), nebula beacon: 51 per jump.
+	var cls: String = r.tree.sectors[r.sector_id].cls
+	r.tree.sectors[r.sector_id].cls = "NEBULA"
+	r.beacon().nebula = true
+	p1 = v.fleet_preview_center().x
+	check("nebula sector: preview move 51", p1, -3000.0 + 51.0)
+	want = []
+	for n in range(2, 9):
+		want.append([n, p1 + (n - 1) * 51.0])
+	check("nebula sector: 51 per jump", _fleet_xs(r, v), want)
+	r.tree.sectors[r.sector_id].cls = cls
+	# Out of fuel at a nebula beacon of a normal sector: every WAIT moves 32.
+	r.ship.fuel = 0
+	p1 = v.fleet_preview_center().x
+	check("out of fuel, nebula beacon: 32 per wait", _fleet_xs(r, v).map(func(e): return e[1] - p1),
+		[32.0, 64.0, 96.0, 128.0, 160.0, 192.0, 224.0])
+	r.ship.fuel = 3
+	r.beacon().nebula = false
+	# Pursuit delay -2 (e.g. FLEET_DISTRACTION + an event): jump 1 and 2 do not move the fleet; 3 is the first move.
+	r.fleet.pursuit_delay = -2
+	var xs := _fleet_xs(r, v)
+	check("pursuit delay: jump 2 skipped, jump 3 = preview + 64", xs[0], [3, -3000.0 + 64.0])
+	r.fleet.pursuit_delay = 0
+	# Stops at the edge that covers the whole map.
+	var rad := r.fleet.radius()
+	var far := -1e9
+	for b in r.map.beacons:
+		far = maxf(far, (b.pos as Vector2).x)
+	r.fleet.center.x = far - rad - 64.0 * 3.5  # the 4th jump covers the rightmost beacon
+	xs = _fleet_xs(r, v)
+	check("stops at the map edge: label count < 7", xs.size() < 7 and xs.size() >= 1, true)
+	var last: Array = xs[xs.size() - 1]
+	var covered := true
+	for b in r.map.beacons:
+		if (b.pos as Vector2).distance_to(Vector2(last[1], r.fleet.center.y)) >= rad:
+			covered = false
+	var o := v.origin()
+	var wc := true
+	for c in [StarMapView.WIN.position, StarMapView.WIN.end, Vector2(StarMapView.WIN.end.x, StarMapView.WIN.position.y),
+			Vector2(StarMapView.WIN.position.x, StarMapView.WIN.end.y)]:
+		if (c - o).distance_to(Vector2(last[1], r.fleet.center.y)) >= rad:
+			wc = false
+	check("  the last edge covers every beacon or the window", covered or wc, true)
+	check("  every earlier edge does not", xs.size() <= 4, true)
+	# Labels: inside the window, clear of beacons, labels, the ship marker, buttons and each other.
+	r.fleet.center.x = -900.0
+	var blocked: Array = FF.obstacles(v, r, o)
+	var fixed := blocked.size()
+	var placed := 0
+	var clear := true
+	for e in qol.fleet_forecast(r, v):
+		var at: Array = FF.place_label(int(e.n), o + Vector2(float(e.x), r.fleet.center.y), rad, blocked, -1)
+		if at.is_empty():
+			continue
+		var pr2: Rect2 = FF.plate_rect(int(e.n), at[0])
+		if not StarMapView.WIN.encloses(pr2):
+			clear = false
+		for q in blocked:
+			if (q as Rect2).intersects(pr2):
+				clear = false
+		blocked.append(pr2)
+		placed += 1
+	check("labels placed clear of beacons / labels / marker / buttons", [placed > 0, clear], [true, true])
+	check("  beacons and the ship marker are obstacles", fixed >= r.map.beacons.size(), true)
+	# A label on an arrow spot taken by a beacon is nudged along the curve.
+	var c0 := o + Vector2(-900.0 + 64.0 * 3, r.fleet.center.y)
+	var spot: Vector2 = c0 + FF.ARROWS[3]
+	var at2: Array = FF.place_label(4, c0, rad, [Rect2(spot - Vector2(20, 20), Vector2(40, 40))], 3)
+	check("  blocked arrow spot: nudged off it", not at2.is_empty() and (at2[0] as Vector2).distance_to(spot) > 10.0,
+		true)
+	# Last Stand: no fleet advance (the flagship moves instead): nothing.
+	r.boss = {"active": true}
+	check("last stand: no forecast", qol.fleet_forecast(r, v), [])
+	r.boss = {}
+	Settings.set_value("qol.fleet.edges", false)
+	check("item OFF inside an ON group", qol.fleet_forecast(r, v), [])
+	group("qol_fleet", false)
+	check("group OFF again: nothing drawn", qol.fleet_forecast(r, v), [])
+	# A real map draw with the group ON (the hook runs inside StarMapView._draw without errors).
+	group("qol_fleet", true)
+	Settings.set_value("qol.fleet.edges", true)
+	r.fleet.center.x = -900.0
+	v.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("map drawn with the forecast on", v.visible, true)
+	group("qol_fleet", false)
+	v.queue_free()

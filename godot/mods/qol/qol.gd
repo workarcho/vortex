@@ -23,9 +23,12 @@ extends RefCounted
 ##   order, and the drop reorders like a list (insert, not swap) through vanilla adjacent swaps (EQUIP_MOVE), so
 ##   power, targets, autofire and mounts follow exactly as with vanilla swaps. Cargo / augments stay vanilla.
 ##   Hooks `equipment_move`, `equipment_box_draw`, `equipment_draw_dragged`.
+## - Fleet forecast: on the beacon map, the rebel fleet's edge after jump 2, 3, ... (vanilla draws jump 1) as thin
+##   numbered outlines, until the zone covers the map (fleet_forecast.gd; hook `star_map_draw`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
+const FleetForecast := preload("fleet_forecast.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -36,6 +39,7 @@ const G_INFO := "qol_info"
 const G_STATS := "qol_stats"
 const G_SPEED := "qol_speed"
 const G_CARDS := "qol_cards"
+const G_FLEET := "qol_fleet"
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -54,6 +58,8 @@ const SPEED_KEYS := "qol.speed.hotkeys"
 const CARDS_WHOLE := "qol.cards.whole_card"
 const CARDS_REORDER := "qol.cards.reorder"
 const CARDS_SLIDE := "qol.cards.slide"
+const FLEET_EDGES := "qol.fleet.edges"
+const FLEET_NUMBERS := "qol.fleet.numbers"
 ## Slide animation: exponential approach, 1 - e^(-rate·dt) of the remaining distance per frame (~0.15 s to settle).
 const CARD_SLIDE_RATE := 25.0
 const SPEED_STEPS := [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
@@ -93,6 +99,7 @@ func _mod_init(c: ModContext) -> void:
 	c.add_filter(&"equipment_move", _equipment_move)
 	c.add_filter(&"equipment_box_draw", _equipment_box_draw)
 	c.add_filter(&"equipment_draw_dragged", _equipment_draw_dragged)
+	c.listen(&"star_map_draw", _draw_fleet_forecast)
 	_load_texts()
 	_map_hyperspace()
 
@@ -130,6 +137,21 @@ func _declare() -> void:
 	ctx.declare(G_CARDS, {"id": CARDS_REORDER, "label": "Reorder like a list (insert instead of swap)",
 		"default": true})
 	ctx.declare(G_CARDS, {"id": CARDS_SLIDE, "label": "Slide animation of the other cards", "default": true})
+	ctx.declare_group(G_FLEET, "Fleet forecast",
+		"Beacon map: where the rebel fleet's edge will be after each of the next jumps, numbered.")
+	ctx.declare(G_FLEET, {"id": FLEET_EDGES, "label": "Future fleet edges (jump 2, 3, ...)", "default": true})
+	ctx.declare(G_FLEET, {"id": FLEET_NUMBERS, "label": "Jump numbers on the edges", "default": true})
+
+
+## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).
+func _draw_fleet_forecast(ci: CanvasItem, run: RunState, o: Vector2) -> void:
+	if settings.on(FLEET_EDGES):
+		FleetForecast.draw(ci, run, o, settings.on(FLEET_NUMBERS))
+
+
+## The forecast edges the map would draw now: [{n, x}] (fleet centre x after jump n), [] when the group is off.
+func fleet_forecast(run: RunState, view: StarMapView) -> Array:
+	return FleetForecast.forecast(run, view) if settings.on(FLEET_EDGES) else []
 
 
 ## Extended statistics: the Stats screen shows its MORE STATS button (the statistics themselves are always

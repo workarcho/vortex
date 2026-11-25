@@ -362,7 +362,7 @@ func _label(text: String, colour: String, text_col: Color, at: Vector2, alpha: f
 	var l := FtlData.texture("img/map/map_box_%s_1.png" % colour)
 	var m := FtlData.texture("img/map/map_box_%s_2.png" % colour)
 	var r := FtlData.texture("img/map/map_box_%s_3.png" % colour)
-	var p := (at + Vector2(-1, -33)).round()
+	var p := label_rect(text, at).position
 	var tint := Color(1, 1, 1, alpha)
 	if l and m and r:
 		var mw := maxf(w - 8, 0)
@@ -370,6 +370,34 @@ func _label(text: String, colour: String, text_col: Color, at: Vector2, alpha: f
 		draw_texture_rect(m, Rect2(p + Vector2(l.get_width(), 0), Vector2(mw, m.get_height())), false, tint)
 		draw_texture(r, p + Vector2(l.get_width() + mw, 0), tint)
 	FtlData.draw_ftl_text(self, 51, text, (at + Vector2(14, -25)).round(), Color(text_col, alpha))
+
+
+## Screen rect of a beacon label box (`_label`): 19 + (textW − 8) + 15 px wide, 32 high, top-left at (x − 1, y − 33).
+func label_rect(text: String, at: Vector2) -> Rect2:
+	return Rect2((at + Vector2(-1, -33)).round(), Vector2(34 + maxf(FtlData.ftl_text_width(51, text) - 8, 0), 32))
+
+
+## Mod API (hook `star_map_draw`, rules/hooks.md): screen rects of the beacon labels drawn this frame (none while out
+## of fuel, like step 9 of `_draw`).
+func label_rects() -> Array:
+	var out := []
+	if run == null or out_of_fuel():
+		return out
+	var changing := _fleet_changing()
+	for b in run.map.beacons:
+		var l := label_for(b, changing)
+		if not l.is_empty():
+			out.append(label_rect(FtlData.tr_id(String(l[0])), origin() + b.pos))
+	return out
+
+
+## Mod API: the fleet centre of the vanilla next-jump preview (map frame) and whether this is a nebula sector.
+func fleet_preview_center() -> Vector2:
+	return _next_fleet_center()
+
+
+func nebula_sector() -> bool:
+	return _nebula_sector()
 
 
 ## GetLocationText (rules/starmap.md §3, priority order) + nebula / hazard suffixes.
@@ -559,8 +587,9 @@ func _draw() -> void:
 		if b.id == run.current_beacon:
 			_draw_ship_marker(sp, nofuel)
 	LastStandMap.draw_marker(self, run, o, boss_angle, boss_slide)  # after the player's marker
-	# 5. Rebel fleet over the beacons.
+	# 5. Rebel fleet over the beacons; mod overlays (hook `star_map_draw`, under the out-of-fuel dimming and the labels).
 	_draw_fleet(o)
+	Hooks.emit(&"star_map_draw", self, run, o)
 	# 6. Out of fuel / waiting (WAIT animation): dark overlay over the map.
 	var waiting := run.waiting()
 	if nofuel or waiting:
