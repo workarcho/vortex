@@ -145,6 +145,19 @@ static func draw(ci: StarMapView, run: RunState, o: Vector2, numbers: bool) -> v
 	var r := run.fleet.radius()
 	var blocked := obstacles(ci, run, o) if numbers else []
 	var prefer := -1
+	# Jump 1 is vanilla's own next-jump edge (drawn by the map): only its number, so the row reads 1, 2, 3 …
+	var x1 := ci.fleet_preview_center().x
+	if numbers and x1 > run.fleet.center.x:
+		var c1 := o + Vector2(x1, run.fleet.center.y)
+		var at1 := place_label(1, c1, r, blocked, prefer)
+		if not at1.is_empty():
+			prefer = int(at1[1])
+			var pr1 := plate_rect(1, at1[0])
+			blocked.append(pr1)
+			ci.draw_rect(pr1, Color(PLATE_FILL, 0.85))
+			ci.draw_rect(pr1, Color(PLATE_BORDER, 0.7), false, 1.0)
+			FtlData.draw_ftl_text(ci, FONT, "1", Vector2(pr1.get_center().x, pr1.position.y - 1), Color(TEXT_COL, 0.85),
+				FtlFont.Align.CENTER)
 	for i in list.size():
 		var e: Dictionary = list[i]
 		var alpha := maxf(0.7 - 0.07 * i, 0.3)
