@@ -327,5 +327,7 @@ static func apply(ship: ShipState, plan: Dictionary) -> void:
 		ship._set_power(s, 0)
 	ship._startup_power()
 	ship.shield_layers = ship.max_shield_layers()
+	# InstantCharge: the bubble at full size (the constructor left it unstarted when the blueprint had no shields).
+	ship.shield_up_t = ShipState.SHIELD_UP_TIME if ship.shield_layers > 0 else -1.0
 	SuperShieldRule.instant_charge(ship)  # InstantCharge: a Zoltan enemy arrives with 5 super points
 	ship.crew_changed()

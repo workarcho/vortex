@@ -276,6 +276,10 @@ func _run() -> void:
 	ShipGenerator.apply(gs, g7)
 	check("plan applied (crew, weapons)", [gs.own_crew().size(), gs.weapons.size()], [4, g7.weapons.size()])
 	check("enemy reactor powers its systems", gs.reactor_used() <= gs.reactor_capacity(), true)
+	# AUTO_BASIC starts without shields in its blueprint: the generated shields still show the bubble at full size.
+	var au := ShipState.new("AUTO_BASIC", false)
+	ShipGenerator.apply(au, ShipGenerator.generate("AUTO_BASIC", 7, EventEngine.Difficulty.NORMAL, 3))
+	check("generated shields: bubble shown at full size", [au.shield_layers > 0, au.shield_up_scale()], [true, 1.0])
 	# crewCount class="random" (pirate blueprints): GetPossibleCrewList answers GetRandomCrew(1) per crew member, so
 	# every crew member is a real, rarity-weighted race (never the literal "random", which has no sprites and was
 	# drawn as a placeholder blob) and the races vary.

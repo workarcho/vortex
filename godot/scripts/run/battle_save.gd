@@ -295,6 +295,8 @@ func _load_ship(s: ShipState, d: Dictionary) -> void:
 		hd.powered = bool(d.hack_drone.get("powered", false))
 		load_into(hd, d.hack_drone.p)
 	load_into(s, d.get("fields", {}))
+	if s.shield_layers > 0 and s.shield_up_t < 0.0:  # older saves: bubble never started
+		s.shield_up_t = ShipState.SHIELD_UP_TIME
 	for c in s.mind_list:  # the controlled crew (their bMindControlled came with the crew snapshot)
 		c.mind_controlled = true
 
