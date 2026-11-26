@@ -17,6 +17,12 @@ var run: RunState = null  # run mode only
 var front := false
 const STORE_BASE := Vector2(702, 22)
 const STORE_HIT := Rect2(708, 25, 90, 49)
+## Touch UI (main.gd `_touch_layout`, every layout but the pan ones) [ours]: the STORE button in a second row,
+## centred under SHIP + MENU (solid art x 628..754), its solid top (art row 3) 2 px under their solid bottom (y 74);
+## the MENU wrench keeps its no-store place, so the top row is no wider at a store (×1.5 on the open Fold the
+## vanilla row would end past the canvas edge, on the phone over the weapons column). PC: never set.
+var store_below := false
+const STORE_BELOW_BASE := Vector2(640, 73)
 var _t := 0.0
 var _pullout := -40.0  # FTL pull-out slide (−40 hidden .. 0 shown)
 var _menu_hover := false
@@ -112,7 +118,7 @@ func _tooltip(m: Vector2) -> void:
 		k = &"ftl"
 	elif HudLayout.SHIP_HIT.has_point(m):
 		tip = TooltipText.simple("button", "ship_info", {"key": "ship_info"})
-	elif store_shown() and STORE_HIT.has_point(m):
+	elif store_shown() and store_hit().has_point(m):
 		tip = TooltipText.simple("button", "open_store", {"key": "store"})
 	elif menu_rect().has_point(m):
 		tip = TooltipText.simple("button", "open_options")
@@ -171,9 +177,9 @@ func _draw() -> void:
 	HudDraw.img(self, "statusUI/top_ship_%s.png" % ("off" if not ship_button_active() else ("select2" if _ship_hover
 		else "on")), HudLayout.SHIP_BUTTON)
 	if store_shown():
-		var sp := STORE_BASE
+		var sp := store_base()
 		HudDraw.img(self, "statusUI/top_store_base.png", sp)
-		var hot := STORE_HIT.has_point(TooltipService.local_mouse(self))
+		var hot := store_hit().has_point(TooltipService.local_mouse(self))
 		HudDraw.text(self, 62, HudDraw.txt("button_store"), sp + Vector2(51, 16), HudLayout.BUTTON_TEXT_LIGHT if hot
 			else HudLayout.BUTTON_TEXT, 1)
 	HudDraw.img(self, "statusUI/top_optionswrench_select2.png" if _menu_hover
@@ -210,7 +216,8 @@ func hud_point(screen: Vector2) -> Vector2:
 ## The pointer (screen point) is over the top buttons as drawn (FTL drive + pull-out, SHIP, STORE, MENU: the
 ## frame rect TOP_BUTTONS, in this HUD's own coordinates). main.gd `_over_hud_panel` (touch UI).
 func hud_hit(screen: Vector2) -> bool:
-	return is_visible_in_tree() and TOP_BUTTONS.has_point(hud_point(screen))
+	var q := hud_point(screen)
+	return is_visible_in_tree() and (TOP_BUTTONS.has_point(q) or store_below_rect().has_point(q))
 
 
 ## Frame rect of the FTL drive / SHIP / MENU (+ STORE) buttons incl. the pilot / engines pull-out.
@@ -223,7 +230,23 @@ func menu_rect() -> Rect2:
 
 
 func _menu_pos() -> Vector2:
-	return Vector2(STORE_BASE.x + 117, STORE_BASE.y) if store_shown() else HudLayout.MENU_BUTTON
+	return Vector2(STORE_BASE.x + 117, STORE_BASE.y) if store_shown() and not store_below else HudLayout.MENU_BUTTON
+
+
+## STORE button base top-left (frame coordinates of this HUD): the vanilla top-row place, or the touch second row.
+func store_base() -> Vector2:
+	return STORE_BELOW_BASE if store_below else STORE_BASE
+
+
+## STORE button hit box (STORE_HIT moved with the button).
+func store_hit() -> Rect2:
+	return Rect2(STORE_HIT.position - STORE_BASE + store_base(), STORE_HIT.size)
+
+
+## The STORE button's solid art (frame coordinates) when it is shown in the touch second row, else an empty rect
+## (main.gd: what the touch layouts keep clear of).
+func store_below_rect() -> Rect2:
+	return Rect2(STORE_BELOW_BASE + Vector2(3, 3), Vector2(96, 49)) if store_below and store_shown() else Rect2()
 
 
 func _draw_ftl() -> void:

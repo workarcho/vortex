@@ -25,15 +25,19 @@ extends RefCounted
 ##   Hooks `equipment_move`, `equipment_box_draw`, `equipment_draw_dragged`.
 ## - Fleet forecast: on the beacon map, the rebel fleet's edge after jump 2, 3, ... (vanilla draws jump 1) as thin
 ##   numbered outlines, until the zone covers the map (fleet_forecast.gd; hook `star_map_draw`).
-## - Weapon compare: a COMPARE panel right of the store window and of the equipment tab; weapon / drone cards dragged
+## - Weapon compare: a COMPARE panel right of the store window and of the equipment tab (above the table); weapon / drone cards dragged
 ##   onto it (equipment, SELL tab, store boxes: nothing is moved, sold or bought) are compared in a table coloured
 ##   better / worse / different (weapon_compare.gd, compare_panel.gd; hooks `equipment_drop`, `equipment_draw`,
-##   `store_input`, `store_draw`, `hud_ready` regions `store` / `equipment`).
+##   `store_input`, `store_draw`, `hud_ready` regions `store` / `equipment`). With two weapons (or two drones) in
+##   it the table always shows, unless the window shows its own info box.
+## - Enemy weapon info: pointing at (touch: holding a finger on) a weapon mounted on an enemy hull shows its name and
+##   static stats as a tooltip (enemy_weapon_info.gd; hook `ship_tooltip`, `ShipView.weapon_at`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
 const FleetForecast := preload("fleet_forecast.gd")
 const Compare := preload("weapon_compare.gd")
+const EnemyWeaponInfo := preload("enemy_weapon_info.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -46,6 +50,7 @@ const G_SPEED := "qol_speed"
 const G_CARDS := "qol_cards"
 const G_FLEET := "qol_fleet"
 const G_COMPARE := Compare.GROUP
+const G_ENEMY_WEAPONS := EnemyWeaponInfo.GROUP
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -81,12 +86,14 @@ const MANUAL_OFF := "qol_manual_off"  # drone meta: depowered by the player whil
 var ctx: ModContext
 var settings: Node
 var compare: Compare  # Weapon compare: slots, drags, comparison table
+var enemy_weapons: EnemyWeaponInfo  # Enemy weapon info: hull weapon tooltips
 
 
 func _mod_init(c: ModContext) -> void:
 	ctx = c
 	settings = c.settings
 	compare = Compare.new(self)
+	enemy_weapons = EnemyWeaponInfo.new(self)
 	_declare()
 	c.listen(&"hud_draw.weapon_box", _draw_cooldown)
 	c.listen(&"hud_draw.ship_status", _draw_player_hull)
@@ -113,6 +120,7 @@ func _mod_init(c: ModContext) -> void:
 	c.listen(&"store_draw", compare.store_draw)
 	c.listen(&"equipment_draw", compare.equipment_draw)
 	c.listen(&"run_started", func(r: RunState) -> void: compare.slots_for(r))
+	c.listen(&"ship_tooltip", enemy_weapons.ship_tooltip)
 	_load_texts()
 	_map_hyperspace()
 
@@ -160,6 +168,10 @@ func _declare() -> void:
 		"default": true})
 	ctx.declare(G_COMPARE, {"id": Compare.STORE_DRAG, "label": "Drag store weapons / drones to it (a click still buys)",
 		"default": true})
+	ctx.declare_group(G_ENEMY_WEAPONS, "Enemy weapon info",
+		"Point at a weapon on an enemy hull (touch: hold a finger on it) to see what it is and its stats.")
+	ctx.declare(G_ENEMY_WEAPONS, {"id": EnemyWeaponInfo.TIP_ON,
+		"label": "Tooltip on enemy hull weapons (name, type, damage, shots, chances, ...)", "default": true})
 
 
 ## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).

@@ -188,6 +188,18 @@ func _jump_rect() -> Rect2:
 	return Rect2(Vector2(WIN.end.x + TOUCH_GAP, bottom - sz.y).round(), sz.round())
 
 
+## Touch UI [ours] (main.gd `_touch_center_windows`): horizontal canvas shift, on top of the 1280 frame's centring,
+## that centres the map's visible group in a canvas `canvas_w` wide: the map frame (WIN) on the left, JUMP + the
+## beacon info panel at its full wrap width (TooltipService.WRAP, see _info_wrap) on the right. Centring the frame
+## alone leaves the map right of centre and the info panel squeezed against the canvas edge (narrow wrap). Never
+## pushes the frame past the canvas's left edge.
+static func touch_center_dx(canvas_w: float) -> float:
+	var right := WIN.end.x + TOUCH_GAP + TOUCH_GAP + FtlTooltip.PAD.x + TooltipService.WRAP
+	var left := maxf(0.0, floorf((canvas_w - (right - WIN.position.x)) / 2.0))
+	var frame_x := floorf(maxf(canvas_w - HudLayout.FRAME.x, 0.0) / 2.0)
+	return left - (frame_x + WIN.position.x)
+
+
 ## Touch: the beacon the info panel describes (finger-held beacon, else the selected / last tapped one); -1 = none
 ## (PC, out of fuel: FTL shows no beacon text then).
 func info_beacon() -> int:

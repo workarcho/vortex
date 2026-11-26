@@ -1,6 +1,7 @@
 extends RefCounted
-## QoL "Weapon compare" (rules/qol_plan.md; hooks: rules/hooks.md). A COMPARE panel (compare_panel.gd) docked right
-## of the store window and of the ship screen's equipment tab, below the info box: two card slots stacked vertically.
+## QoL "Weapon compare" (rules/qol_plan.md; hooks: rules/hooks.md). A COMPARE panel (compare_panel.gd) right of
+## the store window and of the ship screen's equipment tab, in the info box column: two card slots side by side, the
+## comparison table directly below them.
 ##
 ## - Filling a slot: drag a weapon / drone card onto the panel from the equipment tab or the store's SELL tab (weapons,
 ##   drones, cargo; hook `equipment_drop`), or from the store's weapon / drone boxes (hook `store_input`: a press that
@@ -11,9 +12,11 @@ extends RefCounted
 ## - Clearing: the card's "x", a right click on it, or dragging the card out of the panel (onto the other slot: swap).
 ## - The slots live here, per run: they persist across the store and the ship screen and across closing / reopening
 ##   them, and reset on a new run, a loaded run or when the group is turned off.
-## - Hovering a card (touch: holding a finger on it) shows, in the window's info box place, the comparison table
-##   (two cards: every stat in green when better, red when worse, blue when different but not ordered, white when
-##   equal) or the item's normal info box (one card).
+## - Two cards of the same kind (two weapons or two drones; the only pairs `put` allows) = a valid comparison: the
+##   comparison table (every stat in green when better, red when worse, blue when different but not ordered, white
+##   when equal) ALWAYS shows under the panel, except while a card is being dragged. While the window shows its own
+##   info box (a hovered / selected / dragged box) the panel and the table are hidden (the slots come back during a
+##   drag). With one card, hovering it (touch: holding a finger on it) shows the item's normal info box.
 ## Screenshots: `--qol-compare=NAME,NAME` pre-fills the slots of the first run (weapon or drone blueprint names).
 
 const ComparePanel := preload("compare_panel.gd")
@@ -111,6 +114,14 @@ func replaces_other(run: RunState, i: int, kind: String) -> bool:
 ## The slot a drop in the panel's free area goes to (see `put`).
 func auto_slot(run: RunState) -> int:
 	return 0 if (slots_for(run)[0] as Dictionary).is_empty() else 1
+
+
+## Two cards of the same kind (two weapons or two drones): the comparison table can be shown.
+func comparable(run: RunState) -> bool:
+	var s := slots_for(run)
+	var x: Dictionary = s[0]
+	var y: Dictionary = s[1]
+	return not x.is_empty() and not y.is_empty() and String(x.kind) == String(y.kind)
 
 
 func names(run: RunState) -> Array:
@@ -237,6 +248,16 @@ func dragged_for(host: Control) -> Dictionary:
 	return {}
 
 
+## The equipment view whose comparable card is being dragged toward `host`'s panel (null for none).
+func drag_view(host: Control) -> EquipmentView:
+	var ev: EquipmentView = host as EquipmentView
+	if host is StoreView and (host as StoreView).sell_view is EquipmentView and (host as StoreView).sell_view.visible:
+		ev = (host as StoreView).sell_view
+	if ev == null or ev.drag_source() == ShipInventory.NONE:
+		return null
+	return ev if String(ev.inv().item_at(ev.run, ev.drag_source()).get("kind", "")) in KINDS else null
+
+
 ## Hook `store_draw` (under the info box).
 func store_draw(view: StoreView) -> void:
 	var pn := panel_of(view)
@@ -244,7 +265,7 @@ func store_draw(view: StoreView) -> void:
 		return
 	var at: Vector2 = store_drag.at if store_drag.get("active", false) and store_drag.get("view") == view \
 		else TooltipService.local_pointer(view)
-	pn.draw_base(view, at, dragged_for(view))
+	pn.draw_from_host(view, at, dragged_for(view))
 
 
 ## Hook `equipment_draw` (ship screen; the store's SELL tab view draws nothing: the store's panel is there).
@@ -252,14 +273,7 @@ func equipment_draw(view: EquipmentView, mouse: Vector2) -> void:
 	var pn := panel_of(view)
 	if pn == null or view.store_mode or not enabled():
 		return
-	pn.draw_base(view, mouse, dragged_for(view))
-
-
-## Top-left of the host window's info box (StoreView: W + (600, 0); equipment: P + (600, −25)).
-static func info_loc(host: Control) -> Vector2:
-	if host is StoreView:
-		return StoreView.WPOS + Vector2(StoreView.INFO_X, 0)
-	return ShipScreen.P + Vector2(600, -25)
+	pn.draw_from_host(view, mouse, dragged_for(view))
 
 
 # ---------------------------------------------------------------- comparison

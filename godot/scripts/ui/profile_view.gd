@@ -176,7 +176,7 @@ func _draw() -> void:
 		if buttons.has("corner"):
 			MenuDraw.text_button(self, buttons["corner"], hot == "corner")
 		return
-	draw_rect(Rect2(Vector2.ZERO, HudLayout.FRAME), Color(0, 0, 0, 0.6))
+	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.6))
 	MenuDraw.options_frame(self, PANEL, FtlData.tr_id("profiles_title"))
 	for i in ProfileSlots.COUNT:
 		var r := row_rect(i)
@@ -201,4 +201,4 @@ func _draw() -> void:
 	for nm in buttons:
 		MenuDraw.text_button(self, buttons[nm], hot == nm and not confirm.visible)
 	if confirm.visible:  # the confirm window (a child) draws over this dim
-		draw_rect(Rect2(Vector2.ZERO, HudLayout.FRAME), Color(0, 0, 0, 0.5))
+		draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.5))

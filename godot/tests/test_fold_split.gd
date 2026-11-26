@@ -298,12 +298,26 @@ func _systems() -> void:
 	check("_over_hud_panel on the subsystem", main._over_hud_panel(pp), true)
 	check("subsystems box tooltip", (await tip_at(at(sb.sub_group, HudLayout.SUBSYSTEMS + Vector2(80, 64))))[0],
 		"subsystems")
-	var db: Control = sb.buttons["doors"]
+	# Doors buttons: above the stations buttons in the TARGET corner (main._touch_doors_corner), same size.
+	var db: SystemButton = sb.buttons["doors"]
+	check("doors buttons drawn apart (touch_rects)", db.touch_rects.size(), 2)
 	me.manipulate_all_doors(false)
-	tap(at(db, Vector2(20, 43)))
-	check("doors button lower half: doors open", me.env.doors.any(func(d): return d.open), true)
-	tap(at(db, Vector2(20, 20)))
-	check("doors button upper half: closed", me.env.doors.any(func(d): return d.open and not d.airlock), false)
+	tap(at(db, db.touch_rects[1].get_center()))  # open all (the right one)
+	check("doors button (open, drawn): doors open", me.env.doors.any(func(d): return d.open), true)
+	tap(at(db, db.touch_rects[0].get_center()))  # close all (the left one)
+	check("doors button (close, drawn): doors closed", me.env.doors.any(func(d): return d.open and not d.airlock),
+		false)
+	var cl: CrewList = main.crew_list
+	var st0: Rect2 = cl.touch_station_rects[0]
+	var s0 := Rect2(at(cl, st0.position), at(cl, st0.end) - at(cl, st0.position))
+	var d0 := Rect2(at(db, db.touch_rects[0].position), at(db, db.touch_rects[0].end) - at(db, db.touch_rects[0].position))
+	check("doors buttons right above the stations buttons, same size", [d0.size.round(), d0.end.y < s0.position.y,
+		absf(d0.position.x - s0.position.x) < 1.0], [s0.size.round(), true, true])
+	check("stations buttons ×TOUCH_SPLIT_BUTTON_K", s0.size.round(),
+		(Vector2.ONE * MAIN.TOUCH_STATION_SIZE * MAIN.TOUCH_SPLIT_BUTTON_K).round())
+	check("power toggle ×TOUCH_SPLIT_BUTTON_K of the subsystems' scale",
+		snappedf(main.touch_power.get_global_transform().get_scale().x, 0.001),
+		snappedf(sb.sub_group.get_global_transform().get_scale().x * MAIN.TOUCH_SPLIT_BUTTON_K, 0.001))
 
 
 func _crew_hud() -> void:
@@ -355,8 +369,8 @@ func _pause_cancel() -> void:
 	var cr: Rect2 = tb.rect_of("cancel")
 	check("CANCEL right above PAUSE", [cr.position.x == pr.position.x, cr.end.y < pr.position.y], [true, true])
 	check("pair inside the layout's PAUSE rect", main._touch_pause_at.grow(1.0).encloses(pr.merge(cr)), true)
-	check("×1.5 the top group's scale (TOUCH_PAUSE_BASE)", pr.size.round(),
-		(TouchCombatButtons.BASE_SIZE * MAIN.TOUCH_PAUSE_BASE * main.TOUCH_TOPLEFT_SCALE).round())
+	check("×1.5 × TOUCH_SPLIT_BUTTON_K the top group's scale", pr.size.round(),
+		(TouchCombatButtons.BASE_SIZE * MAIN.TOUCH_PAUSE_BASE * MAIN.TOUCH_SPLIT_BUTTON_K * main.TOUCH_TOPLEFT_SCALE).round())
 	var was: bool = main.combat.paused
 	tap(pr.get_center())
 	check("tap PAUSE toggles the pause", main.combat.paused, not was)

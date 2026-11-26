@@ -958,6 +958,20 @@ func _draw_charge_bars() -> void:
 				weapon_slide.get(w, 1.0), w.ratio(0 if w.is_artillery else wl), WeaponArt.hack_level(ship, w))
 
 
+## The weapon (or artillery weapon) whose hull art lies under ship point `p` (WeaponArt.contains, as drawn this
+## frame: slide state included), the topmost (last drawn) one; null for none or while the ship is destroyed /
+## jumping (no art drawn). Mods: hook `ship_tooltip` (rules/hooks.md).
+func weapon_at(p: Vector2) -> WeaponState:
+	if ship == null or ship.is_destroyed() or jump_time >= 0.0:
+		return null
+	var found: WeaponState = null
+	for w: WeaponState in ship.weapons + ship.artillery:
+		if w.mount_index < ship.mounts.size() and WeaponArt.contains(w, ship.mounts[w.mount_index],
+				ship.mount_position(w.mount_index), weapon_slide.get(w, 1.0), p):
+			found = w
+	return found
+
+
 func _draw_ship() -> void:
 	if ship == null:
 		return

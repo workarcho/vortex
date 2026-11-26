@@ -49,6 +49,8 @@ var _art := {}
 ## drawn at the pointer ({} = none). Hit-tests and drawing are in this node's local coordinates.
 var drawn_items: Array = []
 var drawn_dragged := {}
+## The box whose info box the last _draw showed (NONE = no info box). Mods: QoL compare keeps its table off it.
+var drawn_info := ShipInventory.NONE
 
 
 func setup(r: RunState, p: InputProfile, s: ShipScreen = null) -> void:
@@ -308,6 +310,7 @@ func _chrome_click(p: Vector2) -> bool:
 # ------------------------------------------------------------------ drawing
 
 func _draw() -> void:
+	drawn_info = ShipInventory.NONE
 	if run == null:
 		return
 	if store_mode and not run.mgmt.store_mode(run):
@@ -352,6 +355,8 @@ func _draw() -> void:
 		FtlData.draw_ftl_text(self, 63, FtlData.tr_id("equipment_no_system"), P + Vector2(301, 203),
 			ShipScreen.COL_TEXT, 1)
 	Hooks.emit(&"equipment_draw", self, mouse)  # mods: under the info box and the dragged item
+	var has_info := info_box != ShipInventory.NONE and not inv().item_at(run, info_box).is_empty()
+	drawn_info = info_box if has_info else ShipInventory.NONE
 	_draw_info(info_box)
 	if store_mode:
 		_draw_store_chrome(mouse)

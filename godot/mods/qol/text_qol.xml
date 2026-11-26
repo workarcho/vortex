@@ -57,6 +57,8 @@
 <text name="qol_cmp_type_missiles">Missile</text>
 <text name="qol_cmp_type_bomb">Bomb</text>
 <text name="qol_cmp_type_burst">Flak</text>
+<text name="qol_cmp_type_ion">Ion</text>
+<text name="qol_cmp_type_crystal">Crystal</text>
 <text name="qol_cmp_type_ship_repair">Hull repair</text>
 <text name="qol_cmp_type_repair">System repair</text>
 <text name="qol_cmp_type_battle">Anti-personnel</text>
@@ -66,4 +68,6 @@
 <text name="qol_cmp_targets_missiles">Missiles</text>
 <text name="qol_cmp_targets_lasers">Missiles, lasers</text>
 <text name="qol_cmp_targets_drones">Drones</text>
+<!-- Enemy weapon info (enemy_weapon_info.gd): tooltip of a weapon on an enemy hull. -->
+<text name="qol_ewi_type">Type: \1</text>
 </FTL>

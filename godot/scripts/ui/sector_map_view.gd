@@ -83,6 +83,26 @@ func jump_rect() -> Rect2:
 	return Rect2(Vector2(BOX.end.x + TOUCH_GAP, bottom - sz.y).round(), sz.round())
 
 
+## Touch UI [ours] (main.gd `_touch_center_windows`): the sector map's visible group (sector box, CLOSE plate, touch
+## JUMP) in frame coordinates.
+func touch_group() -> Rect2:
+	var cb := FtlData.texture("img/storeUI/store_close_base.png")
+	var close := Rect2(CLOSE_RECT.position - Vector2(23, 7), Vector2(cb.get_size()) if cb else CLOSE_RECT.size + Vector2(46, 14))
+	return BOX.merge(close).merge(jump_rect())
+
+
+const TOUCH_MARGIN := 16.0  # canvas px kept around the scaled sector map group (touch) [ours]
+const TOUCH_SCALE_STEP := 0.25  # touch scale of the sector map: a multiple of this (even pixel rows) [ours]
+
+
+## Touch UI [ours]: the scale that makes the group (touch_group) as big as the visible canvas `vis` allows,
+## TOUCH_MARGIN clear of its edges, in TOUCH_SCALE_STEP steps (never under ×1).
+func touch_scale(vis: Vector2) -> float:
+	var g := touch_group().size
+	var s := minf((vis.x - 2 * TOUCH_MARGIN) / g.x, (vis.y - 2 * TOUCH_MARGIN) / g.y)
+	return maxf(1.0, floorf(s / TOUCH_SCALE_STEP + 0.001) * TOUCH_SCALE_STEP)
+
+
 ## Touch JUMP state: "" (PC), "off" (no sector selected), "on" (lit), "hot" (lit, held).
 func jump_state() -> String:
 	if not profile.is_touch():

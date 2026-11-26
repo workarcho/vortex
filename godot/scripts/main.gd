@@ -1351,7 +1351,7 @@ func _touch_interactive_at(p: Vector2) -> bool:
 	if command_hud.is_visible_in_tree():
 		var m := command_hud.hud_point(p)
 		if Rect2(HudLayout.FTL_BASE, Vector2(98, 55)).has_point(m) or HudLayout.SHIP_HIT.has_point(m) \
-				or command_hud.menu_rect().has_point(m) or (command_hud.store_shown() and CommandHud.STORE_HIT.has_point(m)):
+				or command_hud.menu_rect().has_point(m) or (command_hud.store_shown() and command_hud.store_hit().has_point(m)):
 			return true
 	for col: SystemPowerColumn in systems_bar.columns.values():
 		if col.is_visible_in_tree() and col.hit_rect().has_point(col.get_global_transform().affine_inverse() * p):
@@ -1517,7 +1517,7 @@ func _touch_selection_tick() -> void:
 	if touch_power != null:
 		touch_power.visible = touch_buttons.visible and (crew_list.touch_button_box != null
 			or not crew_list.touch_station_rects.is_empty())  # placed by _touch_layout
-	var t := command_hud.scale.x * TOUCH_PAUSE_BASE  # the buttons' scale
+	var t := command_hud.scale.x * _touch_pause_base()  # the buttons' scale
 	# A pair rect taller than one base = a stacked pair (PAUSE at the bottom, CANCEL above).
 	touch_buttons.stacked = _touch_pause_at.size.y > TouchCombatButtons.BASE_SIZE.y * t + 1.0
 	touch_buttons.cancel_left = _touch_cancel_left  # phone column layout: PAUSE under the column, CANCEL left
@@ -1710,7 +1710,7 @@ func _run_input(event: InputEvent) -> bool:
 		command_hud.danger_warning.start()  # CommandGui::LButtonDown: inactive SHIP button -> "IN DANGER" (2 s)
 		return true
 	if mb and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not run.modal() \
-			and command_hud.store_shown() and CommandHud.STORE_HIT.has_point(command_hud.hud_point(mb.position)):
+			and command_hud.store_shown() and command_hud.store_hit().has_point(command_hud.hud_point(mb.position)):
 		profile.store_open()
 		return true
 	return false
@@ -2021,6 +2021,11 @@ func _combat_tooltips() -> void:
 			var tip := TooltipText.space_drone(d, d.owner == me)
 			if tip != "":
 				TooltipService.request(tip, {"kind": &"space_drone", "source": self, "ctx": {"drone": d}})
+	# Mods (hook `ship_tooltip`): the pointer over a ship view, in that ship's coordinates; before the crew tooltips,
+	# so a crew member under the pointer still wins.
+	for s: ShipState in [me, enemy_space.ship]:
+		if s != null and (s == me or has_enemy) and _space_rect(s).has_point(p):
+			Hooks.emit(&"ship_tooltip", s, _space_to_world(s, p), space_of(s).view)
 	# Crew in rooms: own ship first, then the enemy (CombatControl::GetCrewTooltip); the later one wins.
 	for s: ShipState in [me, enemy_space.ship]:
 		if s == null or not _space_rect(s).has_point(p) or (s != me and not has_enemy):
@@ -2348,6 +2353,34 @@ func _hud_scale() -> float:
 	return TOUCH_FOLD_HUD_SCALE if _fold_option_hud() else TOUCH_HUD_SCALE_DEFAULT
 
 
+## Touch buttons' size factor of the current layout (TOUCH_SPLIT_BUTTON_K in split, else 1).
+func _touch_button_k() -> float:
+	return TOUCH_SPLIT_BUTTON_K if _touch_kind == "split" else 1.0
+
+
+## PAUSE / CANCEL base scale (× the top group's scale): TOUCH_PAUSE_BASE × _touch_button_k.
+func _touch_pause_base() -> float:
+	return TOUCH_PAUSE_BASE * _touch_button_k()
+
+
+## The doors buttons (close all / open all) stand right above the crew stations buttons, same size, instead of in
+## their DoorBox by the subsystems: the phone column layout and every open-Fold layout (split, pan, edges); not the
+## phone pan layout.
+func _touch_doors_corner() -> bool:
+	return _touch_kind != "phone_pan" and systems_bar != null and systems_bar.buttons.has("doors")
+
+
+## Crew stations (and doors) button size of the current layout: TOUCH_BAND_BUTTON on the phone column, else
+## TOUCH_STATION_SIZE × _touch_button_k.
+func _touch_station_size() -> float:
+	return TOUCH_BAND_BUTTON if _touch_kind == "band" else TOUCH_STATION_SIZE * _touch_button_k()
+
+
+## Rows (pairs) of corner buttons: the stations, + the doors when _touch_doors_corner.
+func _touch_station_pairs() -> int:
+	return 2 if _touch_doors_corner() else 1
+
+
 ## Re-reads the touch HUD scale variables (start of every _touch_layout: the canvas can turn tall / short and the
 ## option can change while playing).
 func _touch_hud_refresh() -> void:
@@ -2438,6 +2471,11 @@ var _touch_cancel_left := false  # last layout: CANCEL left of PAUSE (TouchComba
 ## PAUSE / CANCEL (TouchCombatButtons) base size in every touch layout: 1.5 × the FTL drive button art, then × the
 ## top group's scale (TOUCH_TOPLEFT_SCALE / the pan layouts' HUD scale: the CommandHud's scale).
 const TOUCH_PAUSE_BASE := 1.5
+## Open-Fold split layout: the touch buttons (PAUSE / CANCEL, the + / − power toggle, the crew stations and doors
+## buttons) at this share of their size in the other layouts (user: a bit too big on the open Fold) [ours]. The
+## HUD calibration's group scales still multiply it.
+const TOUCH_SPLIT_BUTTON_K := 0.8
+var _touch_door_rects: Array = []  # last layout: canvas rects of the doors buttons above the stations ([] = DoorBox)
 var _touch_pause_at := Rect2()  # last layout: PAUSE + CANCEL pair (canvas / HUD layer coordinates)
 var _touch_sig := ""  # inputs of the last _touch_layout (see _touch_signature)
 var touch_ship_zoom := 1.0  # last layout: player ship scale
@@ -2526,7 +2564,7 @@ func _touch_signature() -> String:
 	return "%s|%s|%d|%s|%d|%d|%s|%s|%s|%.3f|%s" % [get_viewport().get_visible_rect().size, _touch_enemy_present(),
 		crew_control.roster.size(), SystemsBar.layout_signature(sh), lv, sh.reactor_max,
 		drone_panel != null and is_instance_valid(drone_panel), weapon_panel.visible, fold_layout(), _hud_scale(),
-		phone_layout()] + "|" + str(_hud_calibration())
+		phone_layout()] + "|" + str(_hud_calibration()) + "|%s" % command_hud.store_shown()
 
 
 ## An enemy ship is at the beacon and its TARGET window is up: not destroyed (victory), not jumped away
@@ -2658,7 +2696,9 @@ func _touch_layout() -> void:
 		print("touch layout: %s -> %s (HUD ×%.3f)" % [_touch_kind if _touch_kind != "" else "-", kind,
 			TOUCH_SYSBAR_SCALE])
 		_touch_kind = kind
-	_touch_door_reset()  # (the phone column layout moves the doors buttons out of their box)
+	_touch_door_reset()  # (_touch_apply / the pan layout move the doors buttons above the stations buttons)
+	_touch_door_rects = []
+	command_hud.store_below = kind != "pan" and kind != "phone_pan"  # (STORE under SHIP + MENU)
 	_touch_cancel_left = false
 	systems_bar.wire_main_only = kind == "band"
 	crew_list.touch_message_top = INF
@@ -2692,8 +2732,8 @@ func _touch_layout() -> void:
 			stack_w = maxf(stack_w, p.v_size.x)
 	# Subsystems (pilot, sensors, doors, battery: the systems bar's sub_group) under the stack, at the systems
 	# bar's scale, right edge on the TARGET art too.
-	var sub_b := systems_bar.subsystem_bounds() if systems_bar.sub_group != null and not systems_bar.sub_ids.is_empty() \
-		else Rect2()
+	var sub_b := systems_bar.subsystem_bounds(["doors"] if _touch_doors_corner() else []) \
+		if systems_bar.sub_group != null and not systems_bar.sub_ids.is_empty() else Rect2()
 	var sub_h := sub_b.size.y * TOUCH_SYSBAR_SCALE
 	var hud := _touch_hud_rects(h)
 	player_space.fixed_rotation = 0.0  # only the split layout turns the player ship (and rescales the subsystems)
@@ -2747,7 +2787,7 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 	# Bottom row: bar, toggle, subsystems (fixed whatever the column does).
 	var row_sub := Vector2(_touch_bar_right() + TOUCH_SUB_BAR_GAP + 28.0 * k + TOUCH_CREW_BOX_GAP,
 		h - sub_h - TOUCH_SUB_BOTTOM).round()
-	var ps := TOUCH_TOPLEFT_SCALE * TOUCH_PAUSE_BASE  # PAUSE / CANCEL scale
+	var ps := TOUCH_TOPLEFT_SCALE * _touch_pause_base()  # PAUSE / CANCEL scale
 	var bs := TouchCombatButtons.BASE_SIZE * ps
 	var pgap := TouchCombatButtons.GAP * ps
 	# Subsystems at `sa` + the toggle left of them: the rects the rooms keep clear of.
@@ -2764,7 +2804,7 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 	var ship_right := target_left if enemy else vis.x
 	var corner: Array[Rect2] = []
 	if not enemy:
-		corner.append(_touch_corner_block(xf, TOUCH_BAND_BUTTON, 2 if systems_bar.buttons.has("doors") else 1))
+		corner.append(_touch_corner_block(xf, _touch_station_size(), _touch_station_pairs()))
 	# One layout attempt: {fit, cs, col_top, pause, sub_at, row}, the column's right edge on the TARGET art. `zmax`
 	# caps the ship scale, `inside` keeps the whole hull art on the canvas (no-enemy layout). Per column scale (largest
 	# first): the bottom row with PAUSE + CANCEL side by side under the column, else stacked (CANCEL above PAUSE);
@@ -2891,11 +2931,10 @@ func _touch_apply(xf: Transform2D, stack: Array, cs: float, panel_at: Array, sub
 	# Phone column layout: TOUCH_BAND_BUTTON squares with the doors buttons right above them (_touch_layout_band).
 	crew_list.touch_button_box = null
 	var st := []
-	var band := _touch_kind == "band"
-	var doors := 2 if band and systems_bar.buttons.has("doors") else 1
 	# The TARGET window's corner with or without an enemy (no enemy: where it would be), so they never move.
-	st = _touch_station_rects(xf, TOUCH_BAND_BUTTON, doors) if band else _touch_station_rects(xf)
-	_touch_place_doors(st.slice(2, 4))
+	st = _touch_station_rects(xf, _touch_station_size(), _touch_station_pairs())
+	_touch_door_rects = st.slice(2, 4)
+	_touch_place_doors(_touch_door_rects)
 	var local_st := []
 	var msg_top := INF  # the stations message goes above the doors buttons too
 	for r: Rect2 in st:
@@ -2964,7 +3003,7 @@ func _touch_layout_tall(xf: Transform2D, stack: Array, sub_b: Rect2, sub_h: floa
 	var sub_y := roundf(h - sub_h - TOUCH_SUB_BOTTOM)
 	var free_bottom := (sub_y if sub_h > 0 else h) - TOUCH_TALL_GAP  # column bottom limit without the TARGET window
 	# No enemy: the stations stay in the (hidden) TARGET window's corner; the column ends above them.
-	var corner := _touch_corner_block(xf)
+	var corner := _touch_corner_block(xf, _touch_station_size(), _touch_station_pairs())
 	free_bottom = minf(free_bottom, corner.position.y - TOUCH_TALL_GAP)
 	var col := _touch_tall_column(stack, art.position.y - TOUCH_TALL_GAP if enemy else free_bottom, vis.x)
 	var hz := _touch_hazard(col.left)
@@ -3150,7 +3189,7 @@ func _touch_split_alerts() -> Rect2:
 func _touch_split_pause(hud: Array[Rect2], blocks: Array[Rect2], h: float, fixed_x := NAN) -> Rect2:
 	var t := TOUCH_TOPLEFT_SCALE
 	var b := TouchCombatButtons.BASE_SIZE
-	var size := Vector2(b.x, 2 * b.y + TouchCombatButtons.GAP) * t * TOUCH_PAUSE_BASE  # stacked: PAUSE at the bottom
+	var size := Vector2(b.x, 2 * b.y + TouchCombatButtons.GAP) * t * _touch_pause_base()  # stacked: PAUSE at the bottom
 	var vw := get_viewport().get_visible_rect().size.x
 	var pref := roundf(systems_bar.bar_right() * TOUCH_SYSBAR_SCALE + TOUCH_SPLIT_GAP)
 	var obst: Array[Rect2] = []
@@ -3207,7 +3246,7 @@ func _touch_split_sub_pieces() -> Array[Rect2]:
 			continue
 		var top := col.loc.y + SystemPowerColumn.bar_y(sy, maxi(sy.get_level() - 1, 0)) - 24.0
 		out.append(Rect2(col.loc.x + 19, top, 26, col.loc.y + 45 - top))
-		if sb.buttons.has(id):
+		if sb.buttons.has(id) and not (id == "doors" and _touch_doors_corner()):  # (doors: by the stations)
 			var b: Control = sb.buttons[id]
 			out.append(Rect2(b.position + Vector2(6, 19.0 if id == "battery" else 6.0), Vector2(28, 67)))
 	return out
@@ -3250,6 +3289,10 @@ func _touch_layout_split(sub_b: Rect2, sub_h: float, hud: Array[Rect2]) -> void:
 	if hz.has_area():
 		hud.append(hz)
 		tops.append(hz)
+	var store := _touch_store_rect()  # STORE under SHIP + MENU (CommandHud.store_below): the subsystems go under it
+	if store.has_area():
+		hud.append(store)
+		tops.append(store)
 	# Subsystems at ks = the HUD scale × TOUCH_SPLIT_SUB_RATIO: pieces relative to sa (sub_b's top-left), placed as high
 	# as they stay TOUCH_SPLIT_SUB_TOP_GAP clear of `tops` (the pilot's manning icon just under the wrench).
 	var ks := k * TOUCH_SPLIT_SUB_RATIO
@@ -3355,7 +3398,8 @@ func _touch_layout_split(sub_b: Rect2, sub_h: float, hud: Array[Rect2]) -> void:
 		var art := Rect2(Vector2(roundf(vis.x - aw.x), roundf(res.art_top)), aw)
 		var blocks: Array[Rect2] = sub_rects.duplicate()
 		# No enemy: the (hidden) TARGET window's corner keeps the stations buttons.
-		blocks.append(art if enemy else _touch_corner_block(_touch_split_xf(art, s)))
+		blocks.append(art if enemy else _touch_corner_block(_touch_split_xf(art, s), _touch_station_size(),
+			_touch_station_pairs()))
 		var pa := {}
 		for p: Control in res.pa:
 			var at: Vector2 = (res.pa[p] as Vector2).round()
@@ -3415,11 +3459,16 @@ func _touch_layout_split(sub_b: Rect2, sub_h: float, hud: Array[Rect2]) -> void:
 		systems_bar.sub_group.scale = Vector2(q, q)
 		systems_bar.sub_group.position = (sa - systems_bar.position - pivot) / k + pivot - sub_b.position * q
 		if touch_power != null:
-			touch_power.scale = Vector2(ks, ks)
-			touch_power.position = Vector2(sa.x - TOUCH_CREW_BOX_GAP - 34.0 * ks,
-				sa.y + sub_b.size.y * ks - CrewList.BOX_BODY_H * ks).round()
+			# ×TOUCH_SPLIT_BUTTON_K (_touch_button_k) about its bottom-right corner (the image's x 34 = its solid
+			# right, row BOX_BODY_H = its solid bottom), next to the subsystems as at full size.
+			var tk := ks * _touch_button_k()
+			touch_power.scale = Vector2(tk, tk)
+			touch_power.position = Vector2(sa.x - TOUCH_CREW_BOX_GAP - 34.0 * tk,
+				sa.y + sub_b.size.y * ks - CrewList.BOX_BODY_H * tk).round()
 			if frozen:
-				touch_power.position = Vector2(vis.x, 0) + TOUCH_SPLIT_FROZEN.toggle
+				touch_power.position = (Vector2(vis.x, best.sdy) + TOUCH_SPLIT_FROZEN.toggle
+					+ Vector2(34.0, CrewList.BOX_BODY_H) * (ks - tk)).round()
+		_touch_place_doors(_touch_door_rects)  # (again: the subsystems group, their parent, moved)
 	# The weapons PC box and the vertical drones column (after _touch_apply, which places only `stack` columns).
 	for p: Control in best.pa:
 		p.scale = Vector2(c, c)
@@ -3479,21 +3528,29 @@ func _touch_split_frozen_layout(sub_b: Rect2, ks: float, hud: Array[Rect2], wp: 
 		pa[dp] = right + (f.drones as Vector2)
 	var blocks: Array[Rect2] = []
 	var sl: Array = f.slots
-	blocks.append(Rect2(right + (sl[0] as Rect2).position, (sl[0] as Rect2).size))
+	# STORE under SHIP + MENU (CommandHud.store_below): the subsystems slot (and the toggle) moves down under it.
+	var sdy := 0.0
+	var store := _touch_store_rect()
+	var sub_slot := Rect2(right + (sl[0] as Rect2).position, (sl[0] as Rect2).size)
+	if store.has_area() and store.end.x > sub_slot.position.x:
+		sdy = maxf(0.0, store.end.y + TOUCH_SPLIT_SUB_TOP_GAP - sub_slot.position.y)
+	blocks.append(Rect2(sub_slot.position + Vector2(0, sdy), sub_slot.size))
 	blocks.append(Rect2(Vector2(vis.x, h) + (sl[1] as Rect2).position, (sl[1] as Rect2).size))
 	blocks.append(Rect2(right + (sl[2] as Rect2).position, (sl[2] as Rect2).size))
-	blocks.append(art if _touch_enemy_present() else _touch_corner_block(_touch_split_xf(art, s)))
-	# The approved slot was measured with ×1 buttons: TOUCH_PAUSE_BASE grows it from its bottom-left corner.
+	blocks.append(art if _touch_enemy_present() else _touch_corner_block(_touch_split_xf(art, s),
+		_touch_station_size(), _touch_station_pairs()))
+	# The approved slot was measured with ×1 buttons: _touch_pause_base (TOUCH_PAUSE_BASE × the split buttons'
+	# TOUCH_SPLIT_BUTTON_K) scales it about its bottom-left corner.
 	var fp: Rect2 = f.pause
-	var psz := (fp.size * TOUCH_PAUSE_BASE).round()
+	var psz := (fp.size * _touch_pause_base()).round()
 	var pr := Rect2(Vector2(fp.position.x, h + fp.end.y - psz.y), psz)
 	var obst: Array[Rect2] = hud.duplicate()
 	obst.append(pr)
 	obst.append_array(blocks)
 	var fit := _touch_fit_ship_rot(art.position.x - TOUCH_SPLIT_GAP, h, obst)
-	var sa := (right + (f.sub_origin as Vector2) + sub_b.position * ks).round()
+	var sa := (right + (f.sub_origin as Vector2) + sub_b.position * ks + Vector2(0, sdy)).round()
 	return {"z": fit.get("zoom", 0.0), "s": s, "c": f.boxes, "mode": "frozen", "art": art, "pa": pa,
-		"blocks": blocks, "pause": pr, "fit": fit, "sa": sa}
+		"blocks": blocks, "pause": pr, "fit": fit, "sa": sa, "sdy": sdy}
 
 
 ## Split layout: the player ship turned to face up (camera PI / 2: world +x -> canvas up, world +y -> canvas right).
@@ -3789,6 +3846,9 @@ func _touch_hud_rects(h: float) -> Array[Rect2]:
 	for r in [Rect2(0, 0, 375, 46), Rect2(7, 50, 121, 39), Rect2(132, 50, 193, 26), Rect2(383, 11, 122, 35),
 			Rect2(Vector2(8, 96) + TOUCH_EVADE_OFFSET, Vector2(90, 42)), CommandHud.TOP_BUTTONS]:
 		out.append(Rect2(r.position * t, r.size * t))
+	var store := _touch_store_rect()
+	if store.has_area():
+		out.append(store)
 	var n := crew_control.roster.size()
 	if n > 0:
 		var cr := crew_control.box_rect(0).merge(crew_control.box_rect(n - 1))
@@ -3815,6 +3875,14 @@ func _touch_hud_rects(h: float) -> Array[Rect2]:
 	return out
 
 
+## Canvas rect of the STORE button's solid art in its touch second row (CommandHud.store_below: under SHIP + MENU,
+## ×TOUCH_TOPLEFT_SCALE like the top buttons); empty when it is not shown there.
+func _touch_store_rect() -> Rect2:
+	var r := command_hud.store_below_rect()
+	var t := TOUCH_TOPLEFT_SCALE
+	return Rect2(r.position * t, r.size * t) if r.has_area() else Rect2()
+
+
 ## PAUSE + CANCEL pair (TouchCombatButtons: two FTL bases ×TOUCH_TOPLEFT_SCALE, CANCEL right of PAUSE) as one
 ## canvas rect: the first free spot, scanning up from the layout bottom (TOUCH_FIT_STEP rows) and, per row, the x
 ## nearest the PC-derived place (PAUSE left of the FTL drive's x, CANCEL under it), clear of every HUD rect and
@@ -3822,7 +3890,7 @@ func _touch_hud_rects(h: float) -> Array[Rect2]:
 ## top of another button: the toggle's hit box can't be covered.
 func _touch_pause_rect(hud: Array[Rect2], blocks: Array[Rect2], right_limit: float, h: float) -> Rect2:
 	var t := TOUCH_TOPLEFT_SCALE
-	var ps := t * TOUCH_PAUSE_BASE  # the buttons' scale
+	var ps := t * _touch_pause_base()  # the buttons' scale
 	var bs := TouchCombatButtons.BASE_SIZE * ps
 	var size := Vector2(2 * bs.x + TouchCombatButtons.GAP * ps, bs.y)
 	var pref := HudLayout.FTL_BASE.x * t - (TouchCombatButtons.BASE_SIZE.x + TouchCombatButtons.GAP) * ps
@@ -3984,6 +4052,19 @@ func _touch_center_windows() -> void:
 			vanilla_options, options]:
 		if w != null and is_instance_valid(w) and (w as Control).is_inside_tree():
 			(w as Control).position = HudLayout.frame_offset(w, true)
+	var vis := get_viewport().get_visible_rect().size
+	# Beacon map: its frame + JUMP / info panel group centred (StarMapView.touch_center_dx).
+	if star_map_view != null and is_instance_valid(star_map_view) and star_map_view.is_inside_tree():
+		star_map_view.position.x += StarMapView.touch_center_dx(vis.x)
+	# Sector map: its group (box, CLOSE, JUMP) scaled up to the canvas (SectorMapView.touch_scale) and centred.
+	if sector_map_view != null and is_instance_valid(sector_map_view) and sector_map_view.is_inside_tree():
+		var sm: SectorMapView = sector_map_view
+		var s := sm.touch_scale(vis)
+		var grp := sm.touch_group()
+		var layer := sm.get_canvas_layer_node()
+		var lo := layer.offset if layer != null else Vector2.ZERO
+		sm.scale = Vector2(s, s)
+		sm.position = ((vis - grp.size * s) / 2.0 - grp.position * s).floor() - lo
 	if end_box != null and end_box.visible:
 		end_box.position = HudLayout.frame_offset(end_box, true)
 	if focus_dim != null:
@@ -4821,7 +4902,7 @@ func _touch_layout_pan() -> void:
 	var toggle_at := Vector2.INF
 	var sub_b := Rect2()
 	if systems_bar.sub_group != null and not systems_bar.sub_ids.is_empty():
-		sub_b = systems_bar.subsystem_bounds()
+		sub_b = systems_bar.subsystem_bounds(["doors"] if _touch_doors_corner() else [])
 		var pieces: Array[Rect2] = []
 		for r in _pan_sub_pieces():
 			pieces.append(Rect2((r.position - sub_b.position) * ks, r.size * ks))
@@ -4869,7 +4950,7 @@ func _touch_layout_pan() -> void:
 	# PAUSE + CANCEL STACKED (TouchCombatButtons.stacked, set by _touch_selection_tick for a rect taller than one base):
 	# PAUSE at the bottom, CANCEL in the slot above it, same x.
 	var pair := Vector2(TouchCombatButtons.BASE_SIZE.x, TouchCombatButtons.BASE_SIZE.y * 2 + TouchCombatButtons.GAP) \
-		* k * TOUCH_PAUSE_BASE
+		* k * _touch_pause_base()
 	# Weapons PC box on the bottom edge at k, PAN_HUD_GAP right of the systems bar (pushed left if it would leave the
 	# canvas); drones PC box above it, right edge on the canvas edge (PC's drones above-right of the weapons).
 	var wp: Control = weapon_panel if weapon_panel != null and weapon_panel.visible else null
@@ -4911,6 +4992,16 @@ func _touch_layout_pan() -> void:
 	else:  # no room beside the weapons: above their right end
 		st = [Rect2(vis.x - g - 2 * b - sg, w_top - g - b, b, b), Rect2(vis.x - g - b, w_top - g - b, b, b)]
 	var corner := st[1].end.y >= h - g - 0.5
+	# Doors buttons (_touch_doors_corner) right above the stations, same size: side by side -> one more row above,
+	# stacked -> one more column left of them. Appended to `st` (every piece below keeps clear of them too).
+	var doors_r: Array[Rect2] = []
+	if _touch_doors_corner():
+		var side := absf(st[0].position.y - st[1].position.y) < 0.5
+		for r: Rect2 in st:
+			doors_r.append(Rect2(r.position - (Vector2(0, b + sg) if side else Vector2(b + sg, 0)), r.size))
+	_touch_door_rects = doors_r
+	_touch_place_doors(doors_r)
+	st.append_array(doors_r)
 	if dp != null:
 		var u := _pan_unit(dp)
 		# Glued on the weapons holder's solid top (PAN_GLUE apart; its rect starts PAN_HOLDER_GLOW higher), still clear
@@ -4963,10 +5054,12 @@ func _touch_layout_pan() -> void:
 	touch_weapon_scale = kw
 	var kb := kw
 	var local_st := []
-	for r in st:
+	for r in st.slice(0, 2):
 		local_st.append(Rect2((r.position - crew_list.position) / k, r.size / k))
 	crew_list.touch_button_box = null
 	crew_list.touch_station_rects = local_st
+	if not doors_r.is_empty():  # the stations message goes above the doors buttons too
+		crew_list.touch_message_top = (minf(doors_r[0].position.y, st[0].position.y) - crew_list.position.y) / k
 	if toggle_at != Vector2.INF:
 		if touch_power == null:
 			touch_power = TouchPowerToggle.new()
@@ -5159,7 +5252,7 @@ func _pan_sub_pieces() -> Array[Rect2]:
 			continue
 		var top := col.loc.y + SystemPowerColumn.bar_y(sy, maxi(sy.get_level() - 1, 0)) - 24.0
 		out.append(Rect2(col.loc.x + 19, top, 26, col.loc.y + 45 - top))
-		if sb.buttons.has(id):
+		if sb.buttons.has(id) and not (id == "doors" and _touch_doors_corner()):  # (doors: by the stations)
 			var bt: Control = sb.buttons[id]
 			out.append(Rect2(bt.position + Vector2(6, 19.0 if id == "battery" else 6.0), Vector2(28, 67)))
 	return out
@@ -5434,7 +5527,7 @@ func _touch_layout_phone_pan() -> void:
 	# PAUSE + CANCEL stacked, right-aligned in the strip, glued on the bottom row pieces under it (holders: on their
 	# solid top); the pause text centred above them, at kt (k, down to 1 when the strip under the subsystems is narrow).
 	var pair := Vector2(TouchCombatButtons.BASE_SIZE.x, TouchCombatButtons.BASE_SIZE.y * 2 + TouchCombatButtons.GAP) \
-		* k * TOUCH_PAUSE_BASE
+		* k * _touch_pause_base()
 	var strip_l := strip_r - pair.x
 	var glue := h - g
 	for r in box_rects + st:

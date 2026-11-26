@@ -82,6 +82,16 @@ static func art_transform(mount: Dictionary, a: Dictionary, at: Vector2, slide: 
 	return x
 
 
+## True when ship point `p` lies on the weapon's art frame as `draw` places it (mount, slide, rotation, mirror):
+## the frame rectangle, transparent margins included. No art: within 6 px of the mount point (`draw`'s dot).
+static func contains(w: WeaponState, mount: Dictionary, at: Vector2, slide_p: float, p: Vector2) -> bool:
+	var a := w.anim
+	if a.get("sheet", {}).is_empty():
+		return p.distance_to(at) <= 6.0
+	var x := art_transform(mount, a, at, slide_offset(mount, a, slide_p))
+	return Rect2(Vector2.ZERO, Vector2(a.sheet.fw, a.sheet.fh)).has_point(x.affine_inverse() * p)
+
+
 ## Draws one weapon on `ci` (mount position `at` in ship coordinates; `slide_p` 0..1).
 ## `base`: extra transform applied first (weapons flying with a gib, rules/ship_destruction.md §3.3).
 ## `force_visual`: ProjectileFactory::OnRender(forceVisual) in the hangar: SetChargedLevel(1.0) = the chargedFrame

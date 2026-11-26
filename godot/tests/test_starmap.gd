@@ -104,6 +104,15 @@ func _run() -> void:
 
 	_rendering_rules(a)
 
+	# Touch: the map frame + JUMP / info panel group centred in the canvas, the info panel at its full wrap.
+	for w: float in [1280.0, 1599.0, 1766.0]:
+		var fx := floorf(maxf(w - HudLayout.FRAME.x, 0.0) / 2.0) + StarMapView.touch_center_dx(w)
+		var left := fx + StarMapView.WIN.position.x
+		var room := w - (fx + StarMapView.WIN.end.x + 2 * StarMapView.TOUCH_GAP) - FtlTooltip.PAD.x
+		check("touch map at w %d: on the canvas, info panel full wrap, centred" % w, [left >= 0.0,
+			room >= TooltipService.WRAP, absf(left - (w - left - (StarMapView.WIN.size.x + 2 * StarMapView.TOUCH_GAP
+			+ FtlTooltip.PAD.x + TooltipService.WRAP))) <= 1.0], [true, true, true])
+
 
 
 ## rules/starmap.md "Map rendering": which connections are drawn, beacon icons with scanners, ship marker orbit.

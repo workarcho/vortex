@@ -42,6 +42,7 @@ func _run() -> void:
 	await _cards()
 	await _fleet()
 	await _compare()
+	_enemy_weapons()
 	Settings.reset_user()
 
 
@@ -711,9 +712,15 @@ func _compare() -> void:
 	pn = k[2]
 	await _frames()
 	var pr := Rect2(pn.position, pn.size)
-	check("ON: panel shown right of the window, clear of CLOSE", [pn.visible, pr.intersects(Rect2(StoreView.WPOS,
-		StoreView.WSIZE)), pr.intersects(StoreView._w(StoreView.CLOSE_RECT).grow(10)), pr.end.y <= 720.0],
-		[true, false, false, true])
+	var frame := pr.grow(-WindowFrame.PAD)
+	var info := StoreView._info_rect("weapon")
+	check("ON: panel right of the window in the info box column, on screen", [pn.visible, pr.intersects(Rect2(
+		StoreView.WPOS, StoreView.WSIZE).grow(-8)), frame.position.x, pr.position.y >= 0.0, pr.end.x <= 1280.0],
+		[true, false, info.position.x, true, true])
+	check("  as low as the tallest table allows above the PC subsystems block", [pn.table_loc().y + 74 +
+		pn.MAX_TABLE_H, frame.end.y > info.position.y], [pn.Y_LIMIT, true])
+	check("  the table's frame starts at the panel frame's bottom-left (touching)", pn.table_loc() +
+		Vector2(7, 74), Vector2(frame.position.x, frame.end.y))
 	var st := r.store()
 	scrap = r.ship.scrap
 	var nw := r.ship.weapons.size()
@@ -750,6 +757,33 @@ func _compare() -> void:
 		cmp.put(r, 0, "crew", "human")], [false, false])
 	cmp.put(r, 0, "drone", "COMBAT_1")
 	check("drone + drone kept together", cmp.names(r), ["COMBAT_1", "DEFENSE_1"])
+	# Two of a kind: the table always shows (no hover needed), images on its left; the store's own info box wins.
+	TooltipService.debug_pointer = Vector2(5, 5)
+	await _frames()
+	check("two drones, pointer elsewhere: table always shown", [cmp.comparable(r), pn.drawn_tip], [true, "table"])
+	var hov := InputEventMouseMotion.new()
+	hov.position = _store_box(sv, 0)
+	sv._gui_input(hov)
+	TooltipService.debug_pointer = hov.position
+	await _frames()
+	check("  a hovered store box: its info box; panel and table hidden, no input", [pn.host_info_shown(),
+		pn.shown(), pn.drawn_tip, pn.mouse_filter], [true, false, "", Control.MOUSE_FILTER_IGNORE])
+	sv._gui_input(_mb(_store_box(sv, 0), true))
+	sv._gui_input(_mm(_slot_at(pn, 0)))
+	TooltipService.debug_pointer = sv.get_global_transform() * _slot_at(pn, 0)
+	await _frames()
+	check("  store drag while its info box shows: the slots come back on top, the card at the pointer",
+		[pn.host_info_shown(), pn.shown(), pn.drawn_drag], [true, true, {"kind": "weapon", "name": "LASER_BURST_2"}])
+	sv._gui_input(_mb(_slot_at(pn, 1), false))
+	check("  ... and the drop is taken (weapon replaces the drone pair)", cmp.names(r), ["", "LASER_BURST_2"])
+	cmp.put(r, 0, "drone", "COMBAT_1")
+	cmp.put(r, 1, "drone", "DEFENSE_1")
+	hov = InputEventMouseMotion.new()
+	hov.position = Vector2(5, 5)
+	sv._gui_input(hov)
+	TooltipService.debug_pointer = hov.position
+	await _frames()
+	check("  pointer off the box: the table again", [pn.host_info_shown(), pn.drawn_tip], [false, "table"])
 	# Tooltip: two cards = the comparison table, one = the item info box.
 	TooltipService.debug_pointer = pn.get_global_transform() * pn.slot_rect(0).get_center()
 	await _frames()
@@ -815,6 +849,7 @@ func _compare() -> void:
 	check("equipment: panel shown", [pn != null, pn.visible], [true, true])
 	check("  clear of the ACCEPT button", Rect2(pn.position, pn.size).intersects(Rect2(ShipScreen.P +
 		ShipScreen.DONE_BASE, Vector2(180, 50))), false)
+	check("  same place as in the store", pn.position, pn.POS)
 	check("new run: empty comparison", cmp.names(r), ["", ""])
 	var w := _wnames(r)
 	_drag_on(ev, ev.box_rect(_wbox(1)).get_center(), _slot_at(pn, 0))
@@ -831,10 +866,30 @@ func _compare() -> void:
 	ev.press(ev.box_rect(_wbox(0)).get_center())
 	TooltipService.debug_pointer = ev.get_global_transform() * _slot_at(pn, 0)
 	await _frames()
-	check("  while dragging: no tooltip", pn.drawn_tip, "")
+	ev.motion(_slot_at(pn, 0))
+	await _frames()
+	check("  while dragging: no tooltip; slots shown over the dragged item's info box, the card over them",
+		[pn.drawn_tip, ev.drawn_info != ShipInventory.NONE, pn.shown(), pn.drawn_drag.get("name", "")],
+		["", true, true, w[0]])
 	ev.release(_slot_at(pn, 0))
 	TooltipService.debug_pointer = null
 	check("drop on a filled slot replaces it, the weapon stays", [cmp.names(r), _wnames(r)], [[w[0], "ION_1"], w])
+	TooltipService.debug_pointer = ev.get_global_transform() * Vector2(5, 5)
+	await _frames()
+	check("equipment: two weapons, pointer elsewhere: table always shown", pn.drawn_tip, "table")
+	TooltipService.debug_pointer = ev.get_global_transform() * ev.box_rect(_wbox(2)).get_center()
+	await _frames()
+	check("  a hovered weapon box: its info box; panel and table hidden", [ev.drawn_info, pn.shown(), pn.drawn_tip],
+		[_wbox(2), false, ""])
+	TooltipService.debug_pointer = ev.get_global_transform() * _slot_at(pn, 0)
+	await _frames()
+	check("  a hovered compare card: the table", [ev.drawn_info, pn.drawn_tip], [ShipInventory.NONE, "table"])
+	cmp.clear(r, 1)
+	TooltipService.debug_pointer = ev.get_global_transform() * Vector2(5, 5)
+	await _frames()
+	check("  one card: nothing until it is hovered", [cmp.comparable(r), pn.drawn_tip], [false, ""])
+	cmp.put(r, 1, "weapon", "ION_1")
+	TooltipService.debug_pointer = null
 	_drag_on(ev, ev.box_rect(_wbox(2)).get_center(), ev.box_rect(_wbox(3)).get_center())
 	check("other drops keep the vanilla swap", _wnames(r), [w[0], w[1], w[3], w[2]])
 	# Persistence: close and reopen the ship screen, then the store of the same run.
@@ -909,3 +964,79 @@ func _compare() -> void:
 		[[G, R], [R, G], [B, B], [B, B], [W, W]])
 	group("qol_compare", false)
 	await _frames()
+
+
+# ---------------------------------------------------------------- enemy weapon info
+
+## The ship point at the centre of `w`'s hull art, as `view` draws it.
+func _art_centre(view: ShipView, w: WeaponState) -> Vector2:
+	var s := view.ship
+	var m: Dictionary = s.mounts[w.mount_index]
+	var a := w.anim
+	var x := WeaponArt.art_transform(m, a, s.mount_position(w.mount_index), WeaponArt.slide_offset(m, a,
+		view.weapon_slide.get(w, 1.0)))
+	return x * (Vector2(a.sheet.fw, a.sheet.fh) / 2.0)
+
+
+## Emits the hook like main.gd's combat tooltips and returns what TooltipService was asked: [title, text, kind].
+func _ship_tip(s: ShipState, p: Vector2, view: ShipView) -> Array:
+	TooltipService.begin_frame(0.0, Vector2(-100, -100))
+	Hooks.emit(&"ship_tooltip", s, p, view)
+	return [TooltipService.title, TooltipService.text, TooltipService.kind]
+
+
+func _enemy_weapons() -> void:
+	print("Enemy weapon info")
+	var ewi: Object = qol.enemy_weapons
+	var e := ShipState.new("REBEL_FAT", false)
+	var view := ShipView.new()
+	view.setup(e)
+	var ws: Array = e.weapons.filter(func(w): return w.mount_index < e.mounts.size() and not w.anim.get("sheet",
+		{}).is_empty())
+	check("enemy has mounted weapons with art", ws.size() > 0, true)
+	if ws.is_empty():
+		view.free()
+		return
+	var w: WeaponState = ws[0]
+	var at := _art_centre(view, w)
+	check("ShipView.weapon_at: the art under the point", view.weapon_at(at) == w, true)
+	check("  nothing far from every mount", view.weapon_at(Vector2(-5000, -5000)), null)
+	view.weapon_slide[w] = 1.0 - float(view.weapon_slide.get(w, 1.0))  # slid in / out: the art moved with it
+	var moved := _art_centre(view, w)
+	if moved != at:
+		check("  follows the slide state", view.weapon_at(moved) == w, true)
+	at = moved
+	TooltipService.manual = true
+	check("OFF: no tooltip on enemy weapons", _ship_tip(e, at, view)[1], "")
+	group("qol_enemy_weapons", true)
+	var got := _ship_tip(e, at, view)
+	var bp: Dictionary = w.bp
+	check("ON: tooltip titled with the weapon name", [got[0], got[2]], [String(bp.title), &"enemy_weapon"])
+	check("  type line first, then the static stat groups", [String(got[1]).begins_with("Type: "),
+		String(got[1]).contains(TooltipText.f("required_power", int(bp.power))),
+		String(got[1]).contains(TooltipText.f("charge_time", ItemInfoBox.fmt_float(float(bp.cooldown))))],
+		[true, true, true])
+	check("  the same text whatever the weapon's state (charge, power)", got[1], ewi.text(bp, TooltipText.ae))
+	w.powered = not w.powered
+	w.charge = float(bp.cooldown) * 0.5
+	check("  state changed: same tooltip", _ship_tip(e, at, view)[1], got[1])
+	check("  pointer off the art: none", _ship_tip(e, at + Vector2(-5000, 0), view)[1], "")
+	var ion: Dictionary = FtlData.weapon_blueprint("ION_1")
+	var mb: Dictionary = FtlData.weapon_blueprint("BEAM_1")
+	check("type names: ion laser = Ion, beam = Beam", [ewi.type_name(ion), ewi.type_name(mb)], ["Ion", "Beam"])
+	check("  chances in % (Fire Chance)", ewi.text(FtlData.weapon_blueprint("BEAM_FIRE")).contains("%"), true)
+	# The player's own hull weapons: no tooltip (enemy only).
+	var me := ShipState.new("TEST_SHIP_ALL", true)
+	var pv := ShipView.new()
+	pv.setup(me)
+	var mine: Array = me.weapons.filter(func(x): return x.mount_index < me.mounts.size() and not x.anim.get("sheet",
+		{}).is_empty())
+	if not mine.is_empty():
+		check("player ship weapons: no tooltip", _ship_tip(me, _art_centre(pv, mine[0]), pv)[1], "")
+	e.hull = 0
+	check("destroyed enemy: no art, no tooltip", [view.weapon_at(at), _ship_tip(e, at, view)[1]], [null, ""])
+	group("qol_enemy_weapons", false)
+	TooltipService.manual = false
+	TooltipService.begin_frame(0.0)
+	view.free()
+	pv.free()

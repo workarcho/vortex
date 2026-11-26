@@ -1,17 +1,32 @@
 extends Control
 ## QoL "Weapon compare" panel (logic and state: weapon_compare.gd). A child of its host window — the StoreView or the
-## ship screen's EquipmentView, both drawn in 1280×720 frame coordinates — placed on OUTER, right of the window below
-## the info box and clear of the window's ACCEPT / CLOSE buttons (same place on PC and touch). Its static part (frame,
-## COMPARE title, the two card slots) is drawn by the host's draw hook (`draw_base`, under the info box); this node
-## draws on top only what follows the pointer (a dragged card) and the hover / hold tooltip, and takes the input in
-## its rect: "x" / right click = clear, drag a card out = clear (onto the other slot = swap). Hit-tests are in this
-## node's local coordinates (host coordinates − position).
+## ship screen's EquipmentView, both drawn in 1280×720 frame coordinates — right of the window, in the info box column:
+## the two card slots side by side, the comparison table directly below and touching it (`table_loc`). One fixed
+## spot on the store's BUY / SELL tabs, the equipment tab, PC and touch, as low as the tallest table allows above the
+## PC subsystems block (Y_LIMIT).
+## - While the window shows its own info box (hovered / selected / dragged box, the purchase confirmation) the panel
+##   and the table are hidden and take no input; they come back when it goes away. Exception: while a card is dragged
+##   (from the store, the equipment, the SELL tab or the panel itself) the slots are shown, drawn on top of that info
+##   box (`_draw`) with the dragged card, so the drop targets stay visible and usable.
+## - Otherwise the static part (frame, COMPARE title, the two slots) is drawn by the host's draw hook (`draw_base`,
+##   under the dragged item) and this node draws on top the comparison table (always, with two cards of one kind) or
+##   the hover / hold info box of a single card.
+## Input in its rect: "x" / right click = clear, drag a card out = clear (onto the other slot = swap). Hit-tests are
+## in this node's local coordinates (host coordinates − position).
 
 const NODE_NAME := "QolCompare"
-const OUTER := Rect2(938, 522, 131, 198)  # host coordinates; the WindowFrame's inner rect is OUTER.grow(-7)
+## Panel rect (host coordinates); its WindowFrame is the rect grown by -7: x 943 (the info box frame's left edge,
+## ShipScreen.P.x + 607), y 180..284; its bottom edge is the table's top edge.
+const SIZE := Vector2(246, 118)
+## Lowest y the stack may reach: just above the PC bottom-right subsystems block (its top is at y ~603). On touch /
+## phone layouts nothing is below the column down to the frame's bottom (720), but the spot is kept the same.
+const Y_LIMIT := 598.0
+## Tallest comparison table (frame px): BEAM_BIO vs MISSILES_HULL, 15 rows = 314; drones peak at 246.
+const MAX_TABLE_H := 314.0
+const POS := Vector2(936, Y_LIMIT - MAX_TABLE_H - SIZE.y + 7)  # (936, 173)
 const CARD := Vector2(109, 76)  # EquipmentView.ITEM_BOX
-const SLOTS := [Rect2(949, 553, 109, 76), Rect2(949, 631, 109, 76)]  # host coordinates
-const TITLE_AT := Vector2(1003, 533)  # centre of the title line (font 62)
+const SLOT_AT := [Vector2(11, 31), Vector2(126, 31)]  # card slots, relative to the panel
+const TITLE_AT := Vector2(123, 11)  # centre of the title line (font 62), relative to the panel
 const X_BOX := Rect2(91, 4, 14, 14)  # the clear button, relative to a card
 const X_GROW_TOUCH := 7.0
 const DRAG := 9.0
@@ -37,8 +52,8 @@ func setup(c: Object, h: Control) -> void:
 	cmp = c
 	host = h
 	name = NODE_NAME
-	position = OUTER.position
-	size = OUTER.size
+	size = SIZE
+	place()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
@@ -63,14 +78,53 @@ func _process(_d: float) -> void:
 		return
 	if get_index() != host.get_child_count() - 1:
 		host.move_child(self, -1)  # above the store's SELL tab view: our rect gets its input first
+	place()
+	if not shown():
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if not _dragging:
+			_reset_press()
 	queue_redraw()
+
+
+## A card is being dragged toward this panel: ours, a store box's, or an equipment / SELL tab card.
+func drag_active() -> bool:
+	if _dragging and _press >= 0:
+		return true
+	return not cmp.dragged_for(host).is_empty()
+
+
+## The panel (and the table) are on screen: not while the window shows its own info box, except during a drag.
+func shown() -> bool:
+	return drag_active() or not host_info_shown()
+
+
+## Host draw hook: the static part under the dragged item, when shown and not dragging (`_draw` draws it then).
+func draw_from_host(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
+	if shown() and not drag_active():
+		draw_base(ci, pointer, drag)
+
+
+
+## Fixed place (see the header).
+func place() -> void:
+	position = POS
+
+
+## InfoBox location of the comparison table / the one-card info box: its frame (location + (7, 74)) starts at the
+## panel frame's bottom-left corner.
+func table_loc() -> Vector2:
+	return Vector2(position.x, position.y + SIZE.y - WindowFrame.PAD - 74)
+
+
+## The panel rect in host coordinates.
+func outer() -> Rect2:
+	return Rect2(position, SIZE)
 
 
 # ---------------------------------------------------------------- geometry (local)
 
 func slot_rect(i: int) -> Rect2:
-	var r: Rect2 = SLOTS[i]
-	return Rect2(r.position - position, r.size)
+	return Rect2(SLOT_AT[i], CARD)
 
 
 func x_rect(i: int) -> Rect2:
@@ -160,13 +214,15 @@ func _gui_input(e: InputEvent) -> void:
 ## The static part, drawn by the host's draw hook on `ci` (= host, host coordinates): frame, title, the two slots
 ## (EquipmentView box images; while a card is dragged: green overlay on both, glow on the target, red overlay on a
 ## card of the other kind that the drop would replace), each card's "x".
-func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
+## `origin`: where the panel's top-left is on `ci` (the host: `position`; this node: zero). `pointer`: host coordinates.
+func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary, origin: Variant = null) -> void:
+	var org: Vector2 = position if origin == null else origin
 	var r := run()
 	if r == null:
 		return
 	var s: Array = cmp.slots_for(r)
-	WindowFrame.draw(ci, OUTER.grow(-WindowFrame.PAD))
-	FtlData.draw_ftl_text(ci, 62, cmp.qol.qt("qol_compare_title"), TITLE_AT, COL_TITLE, 1)
+	WindowFrame.draw(ci, Rect2(org, SIZE).grow(-WindowFrame.PAD))
+	FtlData.draw_ftl_text(ci, 62, cmp.qol.qt("qol_compare_title"), org + TITLE_AT, COL_TITLE, 1)
 	var dk := String(drag.get("kind", ""))
 	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
 		dk = String(s[_press].kind)  # our own card dragged to the other slot
@@ -178,7 +234,8 @@ func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
 			if target < 0:
 				target = cmp.auto_slot(r)
 	for i in 2:
-		var at: Vector2 = (SLOTS[i] as Rect2).position
+		var hat: Vector2 = position + (SLOT_AT[i] as Vector2)  # host coordinates (hit tests)
+		var at: Vector2 = org + (SLOT_AT[i] as Vector2)  # where it is drawn
 		var it: Dictionary = s[i]
 		var empty := it.is_empty() or (_dragging and i == _press)
 		var kind := String(it.get("kind", "")) if not empty else dk
@@ -186,7 +243,7 @@ func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
 			var o: Dictionary = s[1 - i]
 			kind = String(o.get("kind", ""))
 		var ty := "weapons" if kind == "weapon" else ("drones" if kind == "drone" else "base")
-		var hot := (target == i) if dk != "" else (not empty and (SLOTS[i] as Rect2).has_point(pointer))
+		var hot := (target == i) if dk != "" else (not empty and Rect2(hat, CARD).has_point(pointer))
 		var st := ("off_selected" if hot else "off") if empty else ("selected" if hot else "on")
 		if ty == "base" and st == "on":
 			st = "off"
@@ -204,7 +261,7 @@ func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
 			continue
 		EquipmentView.draw_card(ci, String(it.kind), String(it.name), at, img, ov)
 		if dk == "":
-			_draw_x(ci, Rect2(at + X_BOX.position, X_BOX.size), Rect2(at + X_BOX.position, X_BOX.size).grow(1.0)
+			_draw_x(ci, Rect2(at + X_BOX.position, X_BOX.size), Rect2(hat + X_BOX.position, X_BOX.size).grow(1.0)
 				.has_point(pointer) and not _touch())
 
 
@@ -225,34 +282,69 @@ func _draw() -> void:
 	if r == null:
 		return
 	var s: Array = cmp.slots_for(r)
-	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
-		var it: Dictionary = s[_press]
-		_card_at_pointer(String(it.kind), String(it.name), _at - _grab)
+	if drag_active():
+		_draw_drag(s)
 		return
-	var sd: Dictionary = cmp.store_drag
-	if sd.get("active", false) and sd.get("view") == host:
-		_card_at_pointer(String(sd.kind), String(sd.name), (sd.at as Vector2) - (sd.grab as Vector2) - position)
-		return
-	if not cmp.dragged_for(host).is_empty():
+	if not shown():
 		return
 	var i := slot_at(TooltipService.local_pointer(self))
-	if i < 0 or (s[i] as Dictionary).is_empty():
-		return
-	var loc: Vector2 = cmp.info_loc(host) - position
-	var o: Dictionary = s[1 - i]
-	if not o.is_empty() and String(o.kind) == String(s[i].kind):
-		draw_table(self, loc, s[0], s[1], r.engine.ae if r.engine != null else true)
+	var held := i >= 0 and not (s[i] as Dictionary).is_empty()
+	var loc: Vector2 = table_loc() - position
+	var ae: bool = r.engine.ae if r.engine != null else true
+	if cmp.comparable(r):  # two cards of one kind: the table always shows
+		draw_table(self, loc, s[0], s[1], ae)
 		drawn_tip = "table"
+		return
+	if not held:
 		return
 	var it2: Dictionary = s[i]
 	var kind := String(it2.kind)
 	var has_sys := r.ship != null and r.ship.sys("weapons" if kind == "weapon" else "drones") != null
 	var owned := String(it2.get("from", {}).get("where", "")) == "ship"
-	var d := ItemInfoBox.content(kind, String(it2.name), has_sys, r.engine.ae if r.engine != null else true,
+	var d := ItemInfoBox.content(kind, String(it2.name), has_sys, ae,
 		{"context": "store" if host is StoreView else "equipment", "owned": owned})
 	if not d.is_empty():
 		ItemInfoBox.draw(self, loc, d)
 		drawn_tip = "info"
+
+
+## The host window shows its own info box this frame (store: the hovered / selected box, or the SELL tab's
+## equipment box, or the purchase confirmation; equipment tab: the hovered / selected / dragged box).
+func host_info_shown() -> bool:
+	if host is StoreView:
+		var sv := host as StoreView
+		var st := sv.run.store()
+		if st != null and not st.pending_confirm.is_empty():
+			return true  # the purchase confirmation dims the store: keep the table off it too
+		if sv.run.store_tab == 1:
+			var ev: EquipmentView = sv.sell_view as EquipmentView
+			return ev != null and ev.is_visible_in_tree() and ev.drawn_info != ShipInventory.NONE
+		return not sv.info_content(sv.info_code()).is_empty()
+	if host is EquipmentView:
+		return (host as EquipmentView).drawn_info != ShipInventory.NONE
+	return false
+
+
+## During a drag: the slots on top of everything (the window's info box of the dragged item may lie under them), then
+## the dragged card at the pointer (ours / a store box's always; an equipment card only over the panel, where the
+## equipment's own dragged item is under the slots).
+func _draw_drag(s: Array) -> void:
+	var sd: Dictionary = cmp.store_drag
+	var store_drag: bool = sd.get("active", false) and sd.get("view") == host
+	var pointer: Vector2 = sd.at if store_drag else TooltipService.local_pointer(host)
+	if _dragging:
+		pointer = _at + position
+	draw_base(self, pointer, cmp.dragged_for(host), Vector2.ZERO)
+	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
+		var it: Dictionary = s[_press]
+		_card_at_pointer(String(it.kind), String(it.name), _at - _grab)
+	elif store_drag:
+		_card_at_pointer(String(sd.kind), String(sd.name), (sd.at as Vector2) - (sd.grab as Vector2) - position)
+	else:
+		var d: Dictionary = cmp.dragged_for(host)
+		var ev: EquipmentView = cmp.drag_view(host)
+		if ev != null and outer().has_point(pointer):
+			_card_at_pointer(String(d.kind), String(d.name), pointer - ev.grab_offset() - position)
 
 
 func _card_at_pointer(kind: String, nm: String, at: Vector2) -> void:

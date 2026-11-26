@@ -260,7 +260,7 @@ func _draw() -> void:
 		return
 	_rects = layout()
 	var st := run.store()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 - BG_TINT))  # scene × 0.15 (opaque scene)
+	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 1.0 - BG_TINT))  # scene × 0.15 (opaque scene)
 	var sell := run.store_tab == 1
 	# 1. TabbedWindow: the other tab's button.
 	if sell:
@@ -533,7 +533,7 @@ func _reason_text(key: String) -> String:
 
 
 func _draw_confirm(st: RunStore) -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.5))  # store drawn at (0.5, 0.5, 0.5) behind the dialog
+	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.5))  # store drawn at (0.5, 0.5, 0.5) behind the dialog
 	WindowFrame.draw(self, CONFIRM)
 	var lines := FtlData.ftl_wrap(10, FtlData.tr_id(String(st.pending_confirm.text_id)), int(CONFIRM.size.x) - 30)
 	var y := CONFIRM.position.y + 14
