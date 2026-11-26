@@ -8,17 +8,21 @@ extends Control
 ##   Windows           the menu windows' target scale (WindowScale: events, store, ship screen, maps, options ...;
 ##                     still clamped to what fits each window). AUTO shows WindowScale.AUTO_TARGET. The sandbox has no
 ##                     window open, so a change of it (finger lifted) shows a sample window (a ConfirmWindow over the
-##                     panel, scaled and centred like the real ones) for SAMPLE_SECS; the next press hides it.
+##                     panel, scaled and centred like the real ones, one CONFIRM button) until CONFIRM is tapped.
 ## A slider moved sets that group (main.hud_calibration_live) and the HUD is laid out again at once; a group never
-## moved shows the automatic scale with a dim "AUTO". SAVE stores the set groups for this canvas's form factor
-## (GameOptions.set_hud_scales: phone / fold_cover / fold_inner) and leaves; RESET removes the saved values of this
-## form factor at once and goes back to the automatic scales (stays open); BACK leaves without saving. The title
+## moved shows the automatic scale with a dim "AUTO". Nothing is written to the options file except by SAVE: SAVE
+## stores the set groups for this canvas's form factor (GameOptions.set_hud_scales: phone / fold_cover / fold_inner;
+## none set = its saved values are removed) and leaves; RESET only takes the preview back to the automatic scales
+## (stays open; SAVE then removes the saved values); BACK leaves without saving (the saved values stay as they were)
+## and, with unsaved changes (`dirty`), first asks `calibrate_discard` ("Discard unsaved changes?", YES / NO). The
+## sample and the discard question are modal: while one is open every pointer event is theirs (`captures`). The title
 ## strip drags the panel; its HIDE / SHOW button collapses it to the strip. Range GameOptions.HUD_SCALE_MIN ..
 ## HUD_SCALE_MAX, step HUD_SCALE_STEP. With `--hud-scale=` the command line wins (a note says so).
 ## Look: FTL's options window (MenuDraw.options_frame: glow, COLOR_BUTTON_ON band with the title strip, patterned
 ## panel), option lines in font 13, the options SlideBars (MenuDraw.slide_bar) and TextButtons (MenuDraw.text_button,
 ## font 63). Everything is laid out in FTL pixels and the node is scaled up (SCALE) for touch-sized targets.
-## CLI (screenshots): --calibrate-set=GROUP:SCALE[,...] moves sliders, --calibrate-collapsed collapses it.
+## CLI (screenshots): --calibrate-set=GROUP:SCALE[,...] moves sliders, --calibrate-collapsed collapses it,
+## --calibrate-back presses BACK.
 ## Lives on its own CanvasLayer above the HUD; main._input leaves the pointer events over it to it (`captures`).
 
 signal finished(saved: bool)
@@ -26,7 +30,6 @@ signal finished(saved: bool)
 const GROUPS := ["top", "bottom", "weapons", "windows"]
 const LABELS := {"top": "Top", "bottom": "Bottom", "weapons": "Weapons &
 Drones", "windows": "Windows"}
-const SAMPLE_SECS := 2.5  # the Windows preview stays this long after the last change
 const SCALE := 2.0  # canvas px per FTL px (phone canvas ≈ 1.5 screen px each: a 32 px button ≈ 64 canvas px)
 const EDGE := 8.0  # canvas px kept between the panel and the canvas edges
 const GLOW := 14.0  # room left around the band for the options frame glow (10 px) [FTL px, as below]
@@ -49,9 +52,10 @@ var live := {}  # groups set in this session ({group: scale}); main.hud_calibrat
 var collapsed := false
 var placed := false  # first placement done (the canvas size is known)
 var note_shown := false
-var sample: ConfirmWindow  # Windows preview (on its own layer under the panel)
-var _sample_t := 0.0
-var _sample_dim: ColorRect
+var sample: ConfirmWindow  # Windows preview (modal, over the panel; one CONFIRM button)
+var discard: ConfirmWindow  # BACK with unsaved changes: "Discard unsaved changes?" YES / NO (modal)
+var _sample_pending := false  # the Windows value changed: the sample opens once the finger lifts
+var _modal_dim: ColorRect  # tint + click catcher under the sample / discard window
 ## Layout in FTL px (local coordinates), rebuilt by _layout(): the panel rect, the title strip and the hit items
 ## {name: Rect2}: "toggle", "save", "reset", "back", "minus:G", "plus:G", "slider:G" (G = group).
 var panel_rect := Rect2()
@@ -80,31 +84,86 @@ func setup(m: Node) -> void:
 					set_group(kv.get_slice(":", 0), kv.get_slice(":", 1).to_float())
 		elif arg == "--calibrate-collapsed":
 			set_collapsed.call_deferred(true)
+		elif arg == "--calibrate-back":  # screenshots: BACK pressed (with changes: the discard question)
+			back.call_deferred()
 
 
-## The Windows preview: a confirm window (touch: scaled and centred by WindowScale with the live value), hidden. It
-## takes no input (a press anywhere goes to the panel / HUD as usual and hides it).
+## The modal windows over the panel (touch: scaled and centred by WindowScale with the live Windows value, like the
+## real menu windows): the Windows preview (one CONFIRM button) and the discard question, hidden; under them a
+## tint that catches every tap while one is open (a tap on a button answers it, elsewhere nothing).
 func _build_sample() -> void:
 	var lay := CanvasLayer.new()
-	lay.layer = 21  # over the panel (main.gd _build_calibration: 20): shown only after a change, until the next press
+	lay.layer = 21  # over the panel (main.gd _build_calibration: 20)
 	main.add_child(lay)
-	_sample_dim = ColorRect.new()  # the windows' usual tint behind them (the confirm art is translucent)
-	_sample_dim.color = Color(0, 0, 0, 0.6)
-	_sample_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sample_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_sample_dim.visible = false
-	lay.add_child(_sample_dim)
+	_modal_dim = ColorRect.new()  # the windows' usual tint behind them (the confirm art is translucent)
+	_modal_dim.color = Color(0, 0, 0, 0.6)
+	_modal_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal_dim.visible = false
+	_modal_dim.gui_input.connect(_modal_input)
+	lay.add_child(_modal_dim)
 	sample = ConfirmWindow.new("calibrate_windows_sample", 300)
 	sample.yes_id = "button_confirm"
-	sample.no_id = "button_cancel"
-	sample.touch = true
-	sample.visible = false
-	lay.add_child(sample)
+	sample.no_id = ""  # a notice: CONFIRM closes it
+	discard = ConfirmWindow.new("calibrate_discard", 300)
+	for w: ConfirmWindow in [sample, discard]:
+		w.touch = true
+		w.visible = false
+		lay.add_child(w)
+	sample.answered.connect(func(_yes: bool) -> void: sample.visible = false)
+	discard.answered.connect(_on_discard)
 
 
-## Windows preview shown now (the Windows value changed less than SAMPLE_SECS ago, no press since).
+func _on_discard(yes: bool) -> void:
+	discard.visible = false
+	if yes:
+		finished.emit(false)
+
+
+## Windows preview open (until its CONFIRM is tapped).
 func sample_shown() -> bool:
 	return sample != null and sample.visible
+
+
+## The discard question open (BACK with unsaved changes).
+func discard_shown() -> bool:
+	return discard != null and discard.visible
+
+
+## A modal window (sample / discard) is open: it takes every pointer event.
+func modal() -> bool:
+	return sample_shown() or discard_shown()
+
+
+## The open modal window (null = none).
+func _modal_window() -> ConfirmWindow:
+	if discard_shown():
+		return discard
+	return sample if sample_shown() else null
+
+
+## A tap at canvas point `p` on the open modal window (its buttons answer on the press, ConfirmWindow::MouseClick).
+## Returns ConfirmWindow.click's result (1 yes / CONFIRM, 0 no, -1 elsewhere: it stays open).
+func modal_tap(p: Vector2) -> int:
+	var w := _modal_window()
+	if w == null:
+		return -1
+	return w.click(w.get_global_transform_with_canvas().affine_inverse() * p)
+
+
+## Canvas point of a modal window's button (0 yes / CONFIRM, 1 no): checks and scripted taps.
+func modal_button_point(w: ConfirmWindow, i: int) -> Vector2:
+	return w.get_global_transform_with_canvas() * (w.button_rects()[i] as Rect2).get_center()
+
+
+func _modal_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed:
+		modal_tap(_modal_dim.get_global_transform_with_canvas() * e.position)
+	_modal_dim.accept_event()
+
+
+## Unsaved changes: the live values differ from this form factor's saved ones.
+func dirty() -> bool:
+	return live != GameOptions.hud_scales(form_factor)
 
 
 func _ready() -> void:
@@ -203,7 +262,6 @@ func _slider_value(group: String, x: float) -> float:
 ## Pointer down at local `p`: a slider jumps there and drags, a button is held (fires on release over it), the
 ## title strip starts a panel drag.
 func press(p: Vector2) -> void:
-	_sample_t = 0.0  # a press hides the Windows preview; a slider change shows it again when the finger lifts
 	_pressed = item_at(p)
 	hover = _pressed
 	if _pressed.begins_with("slider:"):
@@ -275,7 +333,7 @@ func set_group(group: String, v: float) -> void:
 	main.hud_calibration_live = live
 	WindowScale.live = live
 	if group == WindowScale.GROUP:
-		_sample_t = SAMPLE_SECS
+		_sample_pending = true  # the sample opens when the finger lifts (and stays until CONFIRM)
 	main.relayout_touch_hud()
 	queue_redraw()
 
@@ -303,9 +361,9 @@ func save() -> void:
 	finished.emit(true)
 
 
-## RESET: removes this form factor's saved values now; the HUD goes back to the automatic scales.
+## RESET: the preview goes back to the automatic scales (every group AUTO). Nothing is written: SAVE then removes
+## this form factor's saved values, BACK keeps them.
 func reset() -> void:
-	GameOptions.set_hud_scales(form_factor, {})
 	live.clear()
 	main.hud_calibration_live = live
 	WindowScale.live = live
@@ -313,8 +371,11 @@ func reset() -> void:
 	queue_redraw()
 
 
-## BACK: leave without saving.
+## BACK: leave without saving (the saved values are untouched); with unsaved changes, ask first (`discard`).
 func back() -> void:
+	if dirty() and discard != null:
+		discard.visible = true
+		return
 	finished.emit(false)
 
 
@@ -328,11 +389,13 @@ func set_collapsed(on: bool) -> void:
 func _process(delta: float) -> void:
 	if main == null:
 		return
-	_sample_t = maxf(_sample_t - delta, 0.0)
 	if sample != null:
-		sample.visible = _sample_t > 0.0 and _pressed == "" and Input.get_mouse_button_mask() == 0
-		_sample_dim.visible = sample.visible
-		_sample_dim.size = get_viewport().get_visible_rect().size
+		if _sample_pending and _pressed == "" and Input.get_mouse_button_mask() == 0:
+			_sample_pending = false
+			sample.visible = not discard_shown()
+		_modal_dim.visible = modal()
+		_modal_dim.position = Vector2.ZERO
+		_modal_dim.size = get_viewport().get_visible_rect().size
 	var ff: String = main.hud_form_factor()
 	if ff != form_factor:  # folded / unfolded while calibrating: that form factor's own saved values
 		form_factor = ff
@@ -434,6 +497,8 @@ func captures(event: InputEvent) -> bool:
 		pos = (event as InputEventScreenDrag).position
 	else:
 		return false
+	if modal():
+		return true  # the sample / discard window takes every pointer event (GUI: its tint catches them)
 	var inside := band_rect().has_point(pos)
 	if event is InputEventMouseButton:
 		if event.pressed:

@@ -19,7 +19,7 @@ const BUTTON_FONT := 62
 var text_id := ""
 var min_width := 300
 var yes_id := "confirm_yes"
-var no_id := "confirm_no"
+var no_id := "confirm_no"  # "" = a single button (yes_id) centred: an OK / notice window [ours]
 ## Touch UI: scaled and centred in the visible canvas on its own (WindowScale: the leave-crew window, the title's
 ## new-game confirm). A confirm inside another window (Esc menu, profiles) keeps it false and follows its parent.
 var touch := false
@@ -53,7 +53,7 @@ func _lines() -> PackedStringArray:
 
 
 func window_width() -> int:
-	return maxi(int(_btn_size(yes_id).x + _btn_size(no_id).x) + 100, min_width)
+	return maxi(int(_btn_size(yes_id).x + (_btn_size(no_id).x if no_id != "" else 0.0)) + 100, min_width)
 
 
 func text_height() -> int:
@@ -70,20 +70,22 @@ func touch_group() -> Rect2:
 	return Rect2(window_pos(), Vector2(window_width(), text_height() + 68))
 
 
-## [yes rect, no rect] in this node's coordinates.
+## [yes rect, no rect] in this node's coordinates (single button: [yes rect] only).
 func button_rects() -> Array:
 	var p := window_pos()
 	var ys := _btn_size(yes_id)
+	var y := p.y + text_height() + 28
+	if no_id == "":
+		return [Rect2(Vector2(floorf(p.x + window_width() / 2.0 - ys.x / 2.0), y), ys)]
 	var ns := _btn_size(no_id)
 	var x := floorf(p.x + window_width() / 2.0 - (ys.x + 14 + ns.x) / 2.0)
-	var y := p.y + text_height() + 28
 	return [Rect2(Vector2(x, y), ys), Rect2(Vector2(x + ys.x + 14, y), ns)]
 
 
 ## A press at `p` (this node's coordinates): 1 yes, 0 no, −1 elsewhere (ConfirmWindow::MouseClick). Emits answered.
 func click(p: Vector2) -> int:
 	var r := button_rects()
-	for i in 2:
+	for i in r.size():
 		if (r[i] as Rect2).has_point(p):
 			answered.emit(i == 0)
 			return 1 - i
@@ -97,7 +99,7 @@ func _draw() -> void:
 	var h := float(text_height())
 	var br := button_rects()
 	var yb: Rect2 = br[0]
-	var nb: Rect2 = br[1]
+	var nb: Rect2 = br[1] if br.size() > 1 else Rect2()
 	if t != null:
 		# Rows: top (26, src 0..26), stretched middle (h − 21, src 26..27), lower (17, src 27..44), button row (46, 44..90).
 		var cols := [[p.x, 70.0, 0.0, 70.0], [p.x + 70, w - 139, 70.0, 71.0], [p.x + w - 69, 69.0, 71.0, 140.0]]
@@ -112,6 +114,9 @@ func _draw() -> void:
 			[yb.end.x - 10, 34.0, 53.0, 87.0], [nb.position.x + 10, nb.size.x - 20, 87.0, 88.0],
 			[nb.end.x - 10, 31.0, 88.0, 119.0], [nb.end.x + 21, (p.x + w - 20) - (nb.end.x + 21), 119.0, 120.0],
 			[p.x + w - 20, 20.0, 120.0, 140.0]]
+		if br.size() == 1:  # single button: its socket's right end is the no socket's (src 88..119)
+			bx = [bx[0], bx[1], bx[2], bx[3], [yb.end.x - 10, 31.0, 88.0, 119.0],
+				[yb.end.x + 21, (p.x + w - 20) - (yb.end.x + 21), 119.0, 120.0], bx[8]]
 		for c in bx:
 			_piece(t, Rect2(c[0], by, c[1], 46.0), Rect2(c[2], 44.0, c[3] - c[2], 46.0))
 	var y := p.y + 17
@@ -120,7 +125,8 @@ func _draw() -> void:
 		y += FtlData.ftl_line_height(TEXT_FONT)
 	var m := TooltipService.local_mouse(self)
 	ShipScreen.text_button(self, yb, FtlData.tr_id(yes_id), "hot" if yb.has_point(m) else "on", BUTTON_FONT, 2)
-	ShipScreen.text_button(self, nb, FtlData.tr_id(no_id), "hot" if nb.has_point(m) else "on", BUTTON_FONT, 2)
+	if br.size() > 1:
+		ShipScreen.text_button(self, nb, FtlData.tr_id(no_id), "hot" if nb.has_point(m) else "on", BUTTON_FONT, 2)
 
 
 func _piece(t: Texture2D, dst: Rect2, src: Rect2) -> void:

@@ -198,6 +198,28 @@ func _sliders() -> void:
 	var sw: ConfirmWindow = panel.sample
 	near("  scaled like a menu window", sw.scale.x, WindowScale.scale_for(sw.touch_group(), Vector2(PHONE), 1.8,
 		WindowScale.screen_scale(sw)))
+	check("  one button only (CONFIRM)", [sw.button_rects().size(), sw.yes_id, sw.no_id], [1, "button_confirm", ""])
+	await frames(30)
+	check("  no timeout: still open", panel.sample_shown(), true)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = Vector2(5, PHONE.y - 5)
+	check("  modal: a press anywhere is the sample's (main leaves it to the GUI)", panel.captures(ev), true)
+	check("  a tap off its button: still open", [panel.modal_tap(Vector2(5, PHONE.y - 5)), panel.sample_shown()],
+		[-1, true])
+	var at: Vector2 = panel.modal_button_point(sw, 0)  # a real tap through the viewport (main._input, then the GUI)
+	for pressed in [true, false]:
+		var t := InputEventMouseButton.new()
+		t.button_index = MOUSE_BUTTON_LEFT
+		t.pressed = pressed
+		t.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		t.position = at
+		t.global_position = at
+		get_viewport().push_input(t, true)
+	await frames(2)
+	check("  a tap on CONFIRM closes it", panel.sample_shown(), false)
+	check("  closed: presses elsewhere are the game's again", panel.captures(ev), false)
 	panel.live.erase("windows")  # (the checks below expect the other three groups only)
 	check("nothing saved yet", GameOptions.hud_calibration, {})
 
@@ -246,18 +268,47 @@ func _save_and_forms() -> void:
 
 
 func _reset() -> void:
-	print("\n== RESET")
+	print("\n== RESET (preview only), BACK with / without unsaved changes, SAVE")
+	var saved := {"top": 1.25, "bottom": 0.9, "weapons": 1.0}
+	check("nothing changed yet: not dirty", panel.dirty(), false)
 	panel.reset()
-	check("phone removed", GameOptions.hud_scales("phone"), {})
-	check("fold kept", GameOptions.hud_scales("fold_inner"), {"top": 1.2, "weapons": 1.25})
-	GameOptions.hud_calibration = {}
-	GameOptions.load_file()
-	check("removed in the file", GameOptions.hud_scales("phone"), {})
+	check("RESET: preview automatic", panel.live, {})
 	near("back to auto top", main.ship_status.scale.x, 1.2)
 	near("back to auto bottom", main.systems_bar.scale.x, 1.2)
 	check("values say AUTO", panel.value_text("top").ends_with(" AUTO"), true)
+	check("RESET writes nothing (phone kept)", GameOptions.hud_scales("phone"), saved)
+	GameOptions.hud_calibration = {}
+	GameOptions.load_file()
+	check("… nor in the file", [GameOptions.hud_scales("phone"), GameOptions.hud_scales("fold_inner")],
+		[saved, {"top": 1.2, "weapons": 1.25}])
+	check("unsaved changes", panel.dirty(), true)
 	panel.back()
-	check("BACK finishes (not saved)", finished_with, [true, true, false])
+	check("BACK with changes: asks first (not finished)", [panel.discard_shown(), finished_with], [true, [true, true]])
+	var dw: ConfirmWindow = panel.discard
+	check("  the question", [dw.text_id, FtlData.tr_id(dw.text_id)], ["calibrate_discard", "Discard unsaved changes?"])
+	await frames(2)
+	check("  drawn like a menu window (scaled)", dw.scale.x > 1.0, true)
+	check("  NO: stays in the calibration", [panel.modal_tap(panel.modal_button_point(dw, 1)), panel.discard_shown(),
+		finished_with], [0, false, [true, true]])
+	panel.back()
+	check("  YES: leaves without saving", [panel.modal_tap(panel.modal_button_point(dw, 0)), finished_with],
+		[1, [true, true, false]])
+	GameOptions.hud_calibration = {}
+	GameOptions.load_file()
+	check("  saved values untouched", GameOptions.hud_scales("phone"), saved)
+	print("-- BACK without changes: no question")
+	panel.live = GameOptions.hud_scales("phone")
+	finished_with.clear()
+	panel.back()
+	check("  leaves at once", [panel.discard_shown(), finished_with], [false, [false]])
+	print("-- RESET then SAVE removes the saved values")
+	panel.reset()
+	panel.save()
+	check("  phone removed", GameOptions.hud_scales("phone"), {})
+	GameOptions.hud_calibration = {}
+	GameOptions.load_file()
+	check("  removed in the file, fold kept", [GameOptions.hud_scales("phone"), GameOptions.hud_scales("fold_inner")],
+		[{}, {"top": 1.2, "weapons": 1.25}])
 
 
 func _applied_outside() -> void:
