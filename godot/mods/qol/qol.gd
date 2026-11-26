@@ -32,7 +32,7 @@ extends RefCounted
 ##   it the table always shows, unless the window shows its own info box.
 ## - Enemy weapon info: pointing at (touch: holding a finger on) a weapon mounted on an enemy hull shows its name and
 ##   static stats as a tooltip (enemy_weapon_info.gd; hook `ship_tooltip`, `ShipView.weapon_at`).
-## - Out of danger insta heal: with a working medbay / clonebay and no danger (hostile ship, dangerous environment,
+## - Out of danger insta heal: with a working medbay and no danger (hostile ship, dangerous environment,
 ##   fire, breach, intruders), the crew aboard heal to full at once, continuously (insta_heal.gd; hook `sim_tick`).
 
 const AutoButton := preload("auto_drone_button.gd")

@@ -3,7 +3,7 @@ extends RefCounted
 ## and has a working healing system, every own crew member aboard is healed to full at once, every unpaused frame
 ## (hook `sim_tick`), so crew that come back aboard or get hurt later in a safe state are healed too.
 ##
-## - Working healer: a medbay or a clonebay (it heals crew on jumps too) with effective power > 0 (powered, not fully
+## - Working healer: a medbay (not the clonebay: it only heals by cloning) with effective power > 0 (powered, not fully
 ##   damaged or ionized) and not being actively hacked.
 ## - Out of danger (`danger` returns ""): no hostile ship (RunState.has_hostile: none, destroyed, surrender accepted,
 ##   escaped; outside a run: no living hostile ship in the combat that is not jumping away), no dangerous environment
@@ -36,13 +36,10 @@ func run() -> RunState:
 	return _run.get_ref() as RunState if _run != null else null
 
 
-## The ship's medbay or clonebay can heal now.
+## The ship's medbay can heal now.
 static func healer_ok(me: ShipState) -> bool:
-	for id in ["medbay", "clonebay"]:
-		var s := me.sys(id)
-		if s != null and not s.hacked and s.effective_power() > 0:
-			return true
-	return false
+	var s := me.sys("medbay")
+	return s != null and not s.hacked and s.effective_power() > 0
 
 
 static func _count(d: Dictionary) -> int:

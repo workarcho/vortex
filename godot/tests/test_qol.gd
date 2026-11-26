@@ -1142,7 +1142,7 @@ func _insta_heal() -> void:
 	var cl := ShipState.new("TEST_SHIP_ALL_CLONE", true)
 	var cbay := cl.sys("clonebay")
 	cbay.power = maxi(cbay.power, 1)
-	check("a working clonebay heals too", [cl.sys("medbay") == null, ih.healer_ok(cl)], [true, true])
+	check("a clonebay does not count", [cl.sys("medbay") == null, ih.healer_ok(cl)], [true, false])
 	# Who is healed: crew aboard only; not the dead, not crew drones, not own crew on another ship.
 	var dead: CrewMember = me.crew[0]
 	dead.hp = 0.0

@@ -72,6 +72,6 @@
 <text name="qol_ewi_type">Type: \1</text>
 <!-- Out of danger insta heal (insta_heal.gd): MOD OPTIONS group texts. -->
 <text name="qol_insta_heal_group">Out of danger insta heal</text>
-<text name="qol_insta_heal_desc">With a working medbay or clonebay and no danger (no hostile ship, hazard, fire, breach or intruders), your crew aboard heal to full at once.</text>
+<text name="qol_insta_heal_desc">With a working medbay and no danger (no hostile ship, hazard, fire, breach or intruders), your crew aboard heal to full at once.</text>
 <text name="qol_insta_heal_item">Heal the crew aboard to full while out of danger</text>
 </FTL>
