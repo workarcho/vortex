@@ -43,6 +43,7 @@ func _run() -> void:
 	await _fleet()
 	await _compare()
 	_enemy_weapons()
+	_insta_heal()
 	Settings.reset_user()
 
 
@@ -1040,3 +1041,123 @@ func _enemy_weapons() -> void:
 	TooltipService.begin_frame(0.0)
 	view.free()
 	pv.free()
+
+
+# ---------------------------------------------------------------- out of danger insta heal
+
+## Hurts every crew member of `s` to 10 HP; returns them.
+func _hurt(s: ShipState) -> Array:
+	for c in s.crew:
+		if c.is_alive():
+			c.hp = 10.0
+	return s.crew.duplicate()
+
+
+func _all_full(list: Array) -> bool:
+	return list.all(func(c): return c.hp >= c.max_hp)
+
+
+func _insta_heal() -> void:
+	print("Out of danger insta heal")
+	var ih: Object = qol.insta_heal
+	var r := RunState.new_run(5)
+	r.enemy = {}
+	r.hazard = null
+	var me := r.ship
+	ih.set_run(r)
+	var m := me.sys("medbay")
+	m.power = maxi(m.power, 1)
+	m.user_power = m.power
+	var crew := _hurt(me)
+	check("safe ship with a working medbay", [ih.healer_ok(me), ih.danger(me, r, [])], [true, ""])
+	check("OFF: nobody healed", [ih.check(me, []), _all_full(crew)], [0, false])
+	group("qol_insta_heal", true)
+	check("ON: every crew member aboard healed to full at once", [ih.check(me, []) == crew.size(), _all_full(crew)],
+		[true, true])
+	# Through the hook, every unpaused step: crew hurt later in a safe state heal again.
+	_hurt(me)
+	var cb := Combat.new()
+	var sp := Space.new()
+	add_child(sp)
+	sp.setup(me)
+	cb.spaces.append(sp)
+	Hooks.emit(&"sim_tick", cb, 0.016)
+	check("  via sim_tick, continuously (hurt again -> healed again)", _all_full(crew), true)
+	# Each danger blocks it.
+	var blocked := func(why: String) -> Array:
+		_hurt(me)
+		var reason: String = ih.danger(me, r, [])
+		return [reason, ih.check(me, []), _all_full(crew)]
+	r.enemy = {"hostile": true, "done": false}
+	check("hostile enemy ship: no heal", blocked.call("enemy"), ["enemy", 0, false])
+	r.enemy = {"hostile": false, "done": false}
+	check("  surrender accepted / non-hostile: heal", ih.danger(me, r, []), "")
+	r.enemy = {"hostile": true, "done": true}
+	check("  enemy destroyed / gone (done): heal", ih.danger(me, r, []), "")
+	r.enemy = {}
+	for e in [HazardRule.Env.SUN, HazardRule.Env.PULSAR, HazardRule.Env.ASTEROIDS, HazardRule.Env.STORM]:
+		r.hazard = HazardRule.create(e, 2, 7, 0)
+		check("hazard %d (sun 2 / pulsar 5 / asteroids 1 / ion storm 4): no heal" % e, blocked.call("hazard"),
+			["hazard", 0, false])
+	r.hazard = HazardRule.create(HazardRule.Env.PDS, 2, 7, 0)
+	check("ASB aimed at us: no heal", ih.danger(me, r, []), "hazard")
+	r.hazard = HazardRule.create(HazardRule.Env.PDS, 1, 7, 0)
+	check("  ASB aimed only at the enemy: safe", ih.danger(me, r, []), "")
+	r.hazard = HazardRule.create(HazardRule.Env.NEBULA, 2, 7, 0)
+	check("  plain nebula: safe", ih.danger(me, r, []), "")
+	r.hazard = null
+	var room: int = me.crew[0].room
+	me.ignite(room, 0)
+	check("fire aboard: no heal", blocked.call("fire"), ["fire", 0, false])
+	me.fires.clear()
+	me.add_breach(room, 0)
+	check("breach aboard: no heal", blocked.call("breach"), ["breach", 0, false])
+	me.breaches.clear()
+	var boarder := me.add_crew("human", false, room)
+	check("intruders aboard: no heal", blocked.call("intruders"), ["intruders", 0, false])
+	me.crew.erase(boarder)
+	check("all clear again: healed", [ih.check(me, []) > 0, _all_full(crew)], [true, true])
+	# Outside a run: a living hostile ship in the combat blocks; a destroyed / jumping one does not.
+	ih.set_run(null)
+	var e2 := ShipState.new("REBEL_FAT", false)
+	check("no run: hostile ship present -> danger", ih.danger(me, null, [e2]), "enemy")
+	e2.jumping = true
+	check("  jumping away -> safe", ih.danger(me, null, [e2]), "")
+	ih.set_run(r)
+	# Medbay states.
+	var pw: int = m.power
+	m.power = 0
+	m.user_power = 0
+	check("medbay unpowered: no heal", [ih.healer_ok(me), ih.check(me, [])], [false, 0])
+	m.power = pw
+	m.user_power = pw
+	m.hacked = true
+	check("medbay actively hacked: no heal", ih.healer_ok(me), false)
+	m.hacked = false
+	m.damage = m.max_power() + 5
+	m.power = 0  # fully damaged / ionized: no bar left powered
+	check("medbay fully damaged: no heal", ih.healer_ok(me), false)
+	m.damage = 0
+	m.power = pw
+	var cl := ShipState.new("TEST_SHIP_ALL_CLONE", true)
+	var cbay := cl.sys("clonebay")
+	cbay.power = maxi(cbay.power, 1)
+	check("a working clonebay heals too", [cl.sys("medbay") == null, ih.healer_ok(cl)], [true, true])
+	# Who is healed: crew aboard only; not the dead, not crew drones, not own crew on another ship.
+	var dead: CrewMember = me.crew[0]
+	dead.hp = 0.0
+	var drone := me.add_crew("battle", true, room)
+	drone.drone_kind = "BATTLE"
+	drone.hp = 5.0
+	var away := e2.add_crew("human", true)
+	away.hp = 10.0
+	_hurt(me)
+	dead.hp = 0.0
+	drone.hp = 5.0
+	ih.check(me, [])
+	check("dead crew stay dead, crew drones are not healed, boarders away wait", [dead.hp, drone.hp, away.hp],
+		[0.0, 5.0, 10.0])
+	group("qol_insta_heal", false)
+	ih.set_run(null)
+	sp.queue_free()
+	cb.free()

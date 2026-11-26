@@ -32,12 +32,15 @@ extends RefCounted
 ##   it the table always shows, unless the window shows its own info box.
 ## - Enemy weapon info: pointing at (touch: holding a finger on) a weapon mounted on an enemy hull shows its name and
 ##   static stats as a tooltip (enemy_weapon_info.gd; hook `ship_tooltip`, `ShipView.weapon_at`).
+## - Out of danger insta heal: with a working medbay / clonebay and no danger (hostile ship, dangerous environment,
+##   fire, breach, intruders), the crew aboard heal to full at once, continuously (insta_heal.gd; hook `sim_tick`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
 const FleetForecast := preload("fleet_forecast.gd")
 const Compare := preload("weapon_compare.gd")
 const EnemyWeaponInfo := preload("enemy_weapon_info.gd")
+const InstaHeal := preload("insta_heal.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -51,6 +54,7 @@ const G_CARDS := "qol_cards"
 const G_FLEET := "qol_fleet"
 const G_COMPARE := Compare.GROUP
 const G_ENEMY_WEAPONS := EnemyWeaponInfo.GROUP
+const G_INSTA_HEAL := InstaHeal.GROUP
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -87,6 +91,7 @@ var ctx: ModContext
 var settings: Node
 var compare: Compare  # Weapon compare: slots, drags, comparison table
 var enemy_weapons: EnemyWeaponInfo  # Enemy weapon info: hull weapon tooltips
+var insta_heal: InstaHeal  # Out of danger insta heal
 
 
 func _mod_init(c: ModContext) -> void:
@@ -94,6 +99,8 @@ func _mod_init(c: ModContext) -> void:
 	settings = c.settings
 	compare = Compare.new(self)
 	enemy_weapons = EnemyWeaponInfo.new(self)
+	insta_heal = InstaHeal.new(self)
+	_load_texts()  # before _declare: some group labels are texts
 	_declare()
 	c.listen(&"hud_draw.weapon_box", _draw_cooldown)
 	c.listen(&"hud_draw.ship_status", _draw_player_hull)
@@ -121,7 +128,9 @@ func _mod_init(c: ModContext) -> void:
 	c.listen(&"equipment_draw", compare.equipment_draw)
 	c.listen(&"run_started", func(r: RunState) -> void: compare.slots_for(r))
 	c.listen(&"ship_tooltip", enemy_weapons.ship_tooltip)
-	_load_texts()
+	c.listen(&"sim_tick", insta_heal.sim_tick)
+	c.listen(&"run_started", insta_heal.set_run)
+	c.listen(&"run_loaded", insta_heal.set_run)
 	_map_hyperspace()
 
 
@@ -172,6 +181,8 @@ func _declare() -> void:
 		"Point at a weapon on an enemy hull (touch: hold a finger on it) to see what it is and its stats.")
 	ctx.declare(G_ENEMY_WEAPONS, {"id": EnemyWeaponInfo.TIP_ON,
 		"label": "Tooltip on enemy hull weapons (name, type, damage, shots, chances, ...)", "default": true})
+	ctx.declare_group(G_INSTA_HEAL, qt("qol_insta_heal_group"), qt("qol_insta_heal_desc"))
+	ctx.declare(G_INSTA_HEAL, {"id": InstaHeal.HEAL_ON, "label": qt("qol_insta_heal_item"), "default": true})
 
 
 ## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).
