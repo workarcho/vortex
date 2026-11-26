@@ -60,15 +60,24 @@ static func crew_of_side(ship: ShipState, player_side: bool) -> Array:
 static func can_send(ship: ShipState, target: ShipState) -> bool:
 	if target == null or target.is_destroyed() or not target.hostile:
 		return false
-	if super_blocked(ship, target):
+	if send_super_blocked(ship, target):
 		return false
 	return charged(ship) and prepared_crew(ship) > 0
 
 
-## TeleportSystem::CanSend / SetArmed: the target's super shield blocks the player's teleporter (send and
-## return) unless the sender has ZOLTAN_BYPASS. The enemy AI boards regardless (rules/teleporter.md).
+## TeleportSystem::CanSend (0x620c80) on an enemy ship: bSuperShields (ShipManager::OnLoop: the target's
+## GetShieldPower().super.first > 0) without ZOLTAN_BYPASS -> false. So the enemy AI cannot board a player ship
+## behind a Zoltan super shield (playtest: a Mantis fighter boarded through it). The player's own CanSend skips
+## the test, but its UI never arms / keeps armed behind one (super_blocked), so both sides end up the same.
+static func send_super_blocked(ship: ShipState, target: ShipState) -> bool:
+	return target != null and target.super_shield > 0 and not AugmentRule.bypasses_super(ship)
+
+
+## TeleportBox / SetArmed / TeleportSystem::OnLoop: the target's super shield keeps the player's teleporter
+## disarmed (send and return) unless the sender has ZOLTAN_BYPASS. The enemy AI's retrieve (CanReceive) has no
+## super-shield test (rules/teleporter.md); its sends are blocked by send_super_blocked.
 static func super_blocked(ship: ShipState, target: ShipState) -> bool:
-	return ship.is_player and target != null and target.super_shield > 0 and not AugmentRule.bypasses_super(ship)
+	return ship.is_player and send_super_blocked(ship, target)
 
 
 ## CanReceive(countHacked): charged (or hacked with a pulse but functioning, AI only) and, for the

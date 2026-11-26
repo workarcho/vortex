@@ -841,10 +841,30 @@ func crew_level_in(id: String) -> int:
 		return 0
 	if is_automated():
 		return 1
+	if manning_blocked(s):
+		return 0
 	var c := active_manning_crew(id)
 	if c == null:
 		return 0
 	return c.skill_level(MAN_SKILL[s.id]) if MAN_SKILL.has(s.id) else 1
+
+
+## ShipSystem::BlockedBoosted(countLimit = true) (0x6155f0) as CrewMember::SetCurrentSystem (0x46e210) uses it:
+## a crew member on the console only becomes an *active* manner (iActiveManned) while the system is not blocked:
+## no intruders in the room (bOccupied), no fire, no lock (ion / cooldown / indefinite), no hack pulse
+## (iHackEffect >= 2) nor a passive hack under attack, no damage, powered (GetEffectivePower > 0 WITHOUT the
+## manning term: UpdateCrewmembers resets iActiveManned before SetCurrentSystem runs), no event power loss and
+## no power cap below max + bLevelBoostable (countLimit). So in a nebula (sensors limited to 0) a crew member on
+## the sensors console gives nothing: no +1 level, no vision (playtest). Ours models event limits as power loss,
+## so the cap and the loss are the same `power_loss > 0` test (a cap at or above the level is not modelled).
+func manning_blocked(s: SystemState) -> bool:
+	if s.occupied or s.ion != 0 or s.damage > 0 or s.power_loss > 0:
+		return true
+	if s.hack_level >= 2 or (s.hack_level >= 1 and s.under_attack):
+		return true
+	if fires.has(s.room) and not (fires[s.room] as Dictionary).is_empty():
+		return true
+	return s.effective_power() - s.manning_boost <= 0
 
 
 ## Systems whose manning adds +1 effective power (ShipSystem ctor bLevelBoostable: sensors 7, doors 8).
@@ -1019,6 +1039,7 @@ func _tick_crew(seconds: float) -> void:
 			c.stun = maxf(c.stun - seconds, 0.0)
 		if CrewCombat.update_attack(self, c, seconds):
 			deaths = true
+		take_free_console(c)
 		# CREW_STIMS / DRONE_SPEED of the crew's owner: x1.25 move speed (GetMoveSpeed).
 		c.update_movement(self, seconds * AugmentRule.move_mult(AugmentRule.crew_owner(self, c), c))
 		c.update_task(self, seconds)
@@ -1036,6 +1057,24 @@ func _tick_crew(seconds: float) -> void:
 	MedbayRule.update(self)
 	CrewCombat.update_targets(self)
 	_refresh_crew_rooms()
+
+
+## CrewMember::OnLoop (0x475104, just before UpdateMovement): a crew member idle on its slot (not repairing, not
+## fighting, not IsBusy) whose room has a console (Room::IsPrimarySlotFilled is true for a room without one) that no
+## own crew holds, and that CanMan (not an intruder, not stunned, not dying; CrewDrone::CanMan false), calls
+## MoveToRoom(its room, -1, force) -> FindSlot gives it the free console and it walks there. So when the crew on a
+## station leaves, another idle crew member in the room takes the station. Fighting crew never move: there is no
+## re-slotting in a fight, and intruders never take a console (rules/crew.md "Console slot").
+func take_free_console(c: CrewMember) -> void:
+	if c.is_busy() or c.stun > 0.0 or c.is_drone() or c.is_intruder(self) or not c.is_on_slot(self):
+		return
+	var console := graph.console_slot(c.room)
+	if console < 0 or c.slot == console or c.room != c.target_room:
+		return
+	if graph.taken_slots(c.room, null, false).has(console):
+		return
+	if graph.find_slot(c.room, c) == console:
+		c.walk_to_slot(self, c.room, console)
 
 
 ## Zoltan death explosion (EnergyAlien::GetRoomDamage -> DamageArea -> DamageCrew, rules/races.md): 15 HP to every

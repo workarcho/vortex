@@ -459,6 +459,41 @@ func test_teleporter() -> void:
 	check("  the boarder is driven by the player ship crew AI", player.intruders()[0].ai_task.id != CrewAI.BOARD,
 		true)
 
+	# Playtest: "a Mantis fighter teleported someone onto my ship while my Zoltan shield was up". Vanilla
+	# TeleportSystem::CanSend (0x620c80) on an enemy ship returns false while bSuperShields (the target's super
+	# shield > 0) unless it has ZOLTAN_BYPASS; ShipAI::OnLoop does not even pass the request to the crew AI.
+	print("Enemy boarding AI vs a Zoltan super shield")
+	player = ShipState.new("PLAYER_SHIP_HARD", true)
+	mantis = ShipState.new("MANTIS_FIGHTER", false)
+	player.super_shield = 5
+	player.super_shield_max = 5
+	cb = make_combat(player, mantis)
+	ai = cb.ais.values()[0]
+	check("enemy send blocked by the player's super shield", TeleporterRule.send_super_blocked(mantis, player), true)
+	check("  but its retrieve is not (CanReceive has no super-shield test)", TeleporterRule.super_blocked(mantis,
+		player), false)
+	# Crew already on the pad and a request pending (as if the shield came up after the request was made).
+	ai.teleport_request = 1
+	var mtp := mantis.sys("teleporter")
+	mantis.crew[0].place(mantis, mtp.room, 0)
+	check("  pad ready, charged, yet CanSend false", [TeleporterRule.prepared_crew(mantis) > 0,
+		TeleporterRule.charged(mantis), TeleporterRule.can_send(mantis, player)], [true, true, false])
+	run_combat(cb, 8.0)
+	check("  8 s behind the super shield: nobody boarded", player.intruders().size(), 0)
+	check("  the crew AI got no boarding request", ai.crew_ai.teleport_request, 0)
+	player.super_shield = 0
+	t = 0.0
+	while t < 8.0 and player.intruders().is_empty():
+		cb._physics_process(DT)
+		t += DT
+	run_combat(cb, 1.1)
+	check("  shield down: the mantis boards", player.intruders().size(), 1)
+	var m2 := ShipState.new("MANTIS_FIGHTER", false)
+	AugmentRule.add(m2, "ZOLTAN_BYPASS")
+	m2.opponent = player
+	player.super_shield = 5
+	check("  ZOLTAN_BYPASS on the enemy: send allowed", TeleporterRule.send_super_blocked(m2, player), false)
+
 
 ## Boarders on a ship whose crew all died (WorldManager::OnLoop deadCrew -> UpdateLocation: hostile = false,
 ## no KillEveryone, no automatic return): they stop sabotaging and fighting (ShipManager::UpdateCrewmembers),

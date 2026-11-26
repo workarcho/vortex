@@ -219,7 +219,9 @@ func _run() -> void:
 	print("Manning bonus (console slot, idle, undamaged system)")
 	s = new_ship()
 	check("pilot on console: bonus level 1", s.crew_level_in("pilot"), 1)
-	check("weapons on console: bonus level 1", s.crew_level_in("weapons"), 1)
+	check("unpowered weapons on console: no bonus (BlockedBoosted: not Powered)", s.crew_level_in("weapons"), 0)
+	s.try_power_weapon(s.weapons[0])
+	check("weapons powered, on console: bonus level 1", s.crew_level_in("weapons"), 1)
 	check("oxygen (not boostable, nobody there): 0", s.crew_level_in("oxygen"), 0)
 	s.crew[0].place(s, room_of(s, "pilot"), 1)
 	check("pilot on the other slot: no bonus", s.crew_level_in("pilot"), 0)
@@ -297,6 +299,61 @@ func _run() -> void:
 	check("pilot manned (skill 1): manning_white", SystemPowerColumn.manning_icon(s, s.sys("pilot"))[0], "manning_white")
 	check("shields unmanned: manning_outline", SystemPowerColumn.manning_icon(s, s.sys("shields"))[0], "manning_outline")
 	check("medbay (not boostable): no icon", SystemPowerColumn.manning_icon(s, s.sys("medbay")), [])
+
+	# Playtest: "in a nebula, crew on sensors let me see my own ship". Nebula = sensors limited to 0
+	# (GetNebulaEffect). CrewMember::SetCurrentSystem only sets active manning when !BlockedBoosted(true), which is
+	# true with a power cap below max + 1, any event power loss or no effective power -> no +1, the ship stays blind.
+	print("Nebula: manned sensors give nothing (BlockedBoosted)")
+	s = new_ship()
+	var neb := HazardRule.new()
+	neb.envs[HazardRule.Env.NEBULA] = true
+	neb.apply_status(s)
+	s.crew[0].place(s, sens_room, s.graph.console_slot(sens_room))
+	step(s)
+	check("nebula + manned sensors: effective power 0", s.system_power("sensors"), 0)
+	check("  manning level 0 (not an active manner)", s.crew_level_in("sensors"), 0)
+	check("  own ship interior still blacked out", s.blacked_out_rooms().has(room_of(s, "shields")), true)
+	check("  the crew's own room is visible (crew un-black their room)", s.blacked_out_rooms().has(sens_room),
+		false)
+	s = new_ship()
+	s.crew[0].place(s, sens_room, s.graph.console_slot(sens_room))
+	s.fires[sens_room] = {0: {"death": -1.0, "health": 100.0}}
+	step(s)
+	check("fire in the manned sensors room: no boost (bOnFire)", s.system_power("sensors"), sens_lvl)
+
+	# Playtest: "2 crew in a room, move away the one manning the station: the other takes it". CrewMember::OnLoop
+	# (0x475104): idle, not repairing / fighting / busy, CanMan, primary slot free -> MoveToRoom(own room, -1, force).
+	print("Free console: another idle crew member in the room takes it")
+	s = new_ship()
+	var wroom := room_of(s, "weapons")
+	var gunner2 := s.crew[2]
+	var spare := s.crew[1]
+	var other_slot := 1 if s.graph.console_slot(wroom) != 1 else 0
+	spare.place(s, wroom, other_slot)
+	step(s)
+	check("two crew in weapons: gunner on the console, the other stays put", [gunner2.slot, spare.slot],
+		[s.graph.console_slot(wroom), other_slot])
+	s.order_crew_move([gunner2], room_of(s, "shields"))
+	step(s)
+	check("gunner leaves: the other walks to the console", [spare.slot, spare.is_walking()],
+		[s.graph.console_slot(wroom), true])
+	time_until(s, func(): return not spare.is_walking(), 5.0)
+	check("  and mans it", [spare.is_on_slot(s), s.active_manning_crew("weapons") == spare], [true, true])
+	# In a fight nobody re-slots: the defender left is fighting (bFighting) and intruders never take a console.
+	s = new_ship()
+	gunner2 = s.crew[2]
+	spare = s.crew[1]
+	spare.place(s, wroom, other_slot)
+	var intr := s.add_crew("mantis", false, wroom)
+	step(s)
+	step(s)
+	check("an intruder in the room: both defenders fight", [gunner2.fighting, spare.fighting], [true, true])
+	s.order_crew_move([gunner2], room_of(s, "shields"))
+	for i in 5:
+		step(s)
+	check("  console freed during the fight: the fighting defender stays on its slot",
+		[spare.slot, spare.is_walking()], [other_slot, false])
+	check("  the intruder does not take the console", intr.slot != s.graph.console_slot(wroom), true)
 
 	print("Hits and deaths")
 	s = new_ship()

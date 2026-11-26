@@ -179,7 +179,10 @@ func test_blocks() -> void:
 	AugmentRule.add(me, "ZOLTAN_BYPASS")
 	check("bypass: teleporter allowed", TeleporterRule.super_blocked(me, z), false)
 	check("bypass: bombs ignore it", AugmentRule.bypasses_super(me), true)
-	check("enemy AI teleporter is not blocked", TeleporterRule.super_blocked(z, me), false)
+	check("enemy AI retrieve is not blocked", TeleporterRule.super_blocked(z, me), false)
+	me.super_shield = 5
+	check("enemy AI send is blocked by the player's super shield (CanSend)", TeleporterRule.send_super_blocked(z, me),
+		true)
 
 
 ## Shield ellipse / bubble placement (rules/ship_rendering.md §9, hud_layout.md "Enemy ship"): Ship::Import reads

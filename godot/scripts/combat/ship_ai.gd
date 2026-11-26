@@ -117,19 +117,21 @@ func update_cloak() -> void:
 
 ## Boarding request bookkeeping (ShipAI::OnLoop): while it has boarded fewer than 2 times, request
 ## max(0, crew aboard - iCrewNeeded); evacuation request from `evac_room` (WorldManager::OnLoop:
-## SetEvacRequest(other ship's CrewAI::ReadyForEvac(RequiredEvac()))). Passed to the crew AI (no Zoltan
-## super shields are modelled).
+## SetEvacRequest(other ship's CrewAI::ReadyForEvac(RequiredEvac()))). While the target has a Zoltan super shield
+## (GetShieldPower().super.first > 0) SetEvacRequest (0x600df0) returns at once and ShipAI::OnLoop does not pass the
+## request to the crew AI (it keeps its last one); CanSend then blocks any send (TeleporterRule.can_send).
 func update_boarding() -> void:
 	if ship.sys("teleporter") == null:
 		return
 	if times_teleported < MAX_BOARDINGS and teleport_request >= 0:
 		teleport_request = maxi(0, ship.own_crew().size() - crew_needed)
-	if target != null:
+	var shielded := target != null and target.super_shield > 0
+	if target != null and not shielded:
 		var room := evac_room(target, required_evac())
 		if room != -1:
 			teleport_request = -1
 			teleport_target = room
-	if crew_ai:
+	if crew_ai and not shielded:
 		crew_ai.set_teleport_request(teleport_request)
 
 

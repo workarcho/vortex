@@ -217,6 +217,9 @@ func _crew_lasers(wr: int) -> void:
 		s.crew[0].stun = 100.0
 		var tgt: CrewMember = s.crew[0]
 		tgt.player_owned = false  # the shooter's enemy, standing in its own (now "enemy") ship
+		# Pick targets before the first frame: otherwise the idle shooter sees the console (held by the target, now
+		# in the intruder slot set) free and walks onto it (ShipState.take_free_console), turning shots into punches.
+		CrewCombat.update_targets(s)
 		run(s, 10.0)
 		if race == "human":
 			between("human shots in 10 s", shooter.shots_fired, 7, 10)
@@ -400,6 +403,10 @@ func _run() -> void:
 				near_centre = false
 		if boarder.damage_done > 0.0:
 			landed += 1
+	if boarder.damage_done > 0.0:  # a shot landed on the loop's last frame: let the next frame take it
+		step(s)
+		if boarder.damage_done == 0.0:
+			discarded += 1
 	check("saboteur fires crew lasers on the shoot timer", boarder.shots_fired >= 4, true)
 	check("  aimed at the room centre (+-8 px jitter)", near_centre, true)
 	check("  landed shots set fDamageDone (3..7) like any shot", landed > 0, true)
