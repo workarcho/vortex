@@ -1095,9 +1095,7 @@ func _draw_explosion() -> void:
 			var tex: Texture2D = g.tex
 			var c := tex.get_size() / 2 if tex else Vector2.ZERO
 			var xf := Transform2D(0.0, hull_pos + g.pos) * Transform2D(0.0, c) 				* Transform2D(deg_to_rad(g.rot), Vector2.ZERO) * Transform2D(0.0, -c)
-			for w in ship.weapons + ship.artillery:
-				if w.mount_index >= ship.mounts.size():
-					continue
+			for w in ShipExplosion.gib_weapons(ship):  # WeaponSystem weapons only: no artillery art
 				var m: Dictionary = ship.mounts[w.mount_index]
 				if int(m.get("gib", -1)) == int(g.index):
 					WeaponArt.draw(self, w, m, m.pos - g.start, weapon_slide.get(w, 1.0), 0, Color.WHITE, xf)

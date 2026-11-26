@@ -63,6 +63,7 @@ func _run() -> void:
 	test_frozen_and_hooks()
 	test_kill_everyone()
 	test_projectiles_on_wreck()
+	test_gib_weapons()
 
 
 func test_gib_data() -> void:
@@ -204,3 +205,16 @@ func test_projectiles_on_wreck() -> void:
 	check("a shot reaching the shield passes", e.on_projectile_enters_shield(d, RandomNumberGenerator.new()), "pass")
 	check("its hit changes nothing (hull stays 0)", [e.apply_damage(e.layout.rooms[0].id, d,
 		RandomNumberGenerator.new()).hull, e.hull], [0, 0])
+
+
+func test_gib_weapons() -> void:
+	print("
+Weapon art on the gibs (§3.3: ExplosionAnimation::weaponAnims = weaponSystem->weapons only)")
+	var e := ShipState.new("REBEL_FAT", false)
+	check("enemy: every mounted WeaponSystem weapon rides its gib",
+		ShipExplosion.gib_weapons(e) == e.weapons.filter(func(w): return w.mount_index < e.mounts.size()), true)
+	check("  (it has some)", e.weapons.size() > 0, true)
+	var fed := ShipState.new("PLAYER_SHIP_FED", true)
+	var gw := ShipExplosion.gib_weapons(fed)
+	check("FED cruiser: the artillery weapon is not copied (not drawn while dying)",
+		[fed.artillery.size(), gw.has(fed.artillery[0]), gw.size() == fed.weapons.size()], [1, false, true])

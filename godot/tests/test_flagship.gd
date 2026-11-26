@@ -503,6 +503,11 @@ func test_jump_out_visuals() -> void:
 		es.explosion.set_jump_out(FlagshipRule.invincible(es))  # LastStand.check_combat (SetDestroyed bossAnimation)
 		var ex: ShipExplosion = es.explosion
 		check("stage %d: jump-out, 4 s" % st, [ex.jump_out, ex.duration], [true, 4.0])
+		# ShipManager::OnLoop copies only weaponSystem->weapons into explosion.weaponAnims: the flagship has no
+		# WeaponSystem (its weapons are artillery), so no weapon art rides on the gibs (no doubled turrets
+		# beside the ones painted into boss_N_gib4).
+		check("  no weapon art on the gibs (artillery only, %d systems)" % es.artillery.size(),
+			[es.artillery.size() > 0, ShipExplosion.gib_weapons(es).size()], [true, 0])
 		var fg := ex.final_gib()
 		check("  final gib = gib4 (the core that stays: velocity 0)", [fg.index, fg.vel], [4, Vector2.ZERO])
 		check("  its texture is boss_%d_gib4" % st, fg.tex != null and fg.tex == FtlData.first_texture(
@@ -517,6 +522,7 @@ func test_jump_out_visuals() -> void:
 	s3.explosion.set_jump_out(FlagshipRule.invincible(s3))
 	check("stage 3: a real explosion, 6 s (boss_3), no jump fade", [s3.explosion.jump_out, s3.explosion.duration,
 		s3.explosion.jump_out_progress()], [false, 6.0, -1.0])
+	check("stage 3: no weapon art on the gibs either", ShipExplosion.gib_weapons(s3).size(), 0)
 
 
 func test_boss_target_box() -> void:

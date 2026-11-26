@@ -49,6 +49,22 @@ func final_gib() -> Dictionary:
 	return gibs[gibs.size() - 1] if not gibs.is_empty() else {}
 
 
+## ExplosionAnimation::weaponAnims: the weapon art that rides on the gibs (each on the gib its mount names).
+## ShipManager::OnLoop's hull-0 branch copies only the WeaponSystem's weapons (`systemKey[3] != -1` →
+## weaponSystem->weapons, hack effect cleared); artillery systems (ArtillerySystem::projectileFactory) are not
+## copied, so their art is not drawn at all once the ship is dying. The flagship has no WeaponSystem (all four
+## of its weapons are artillery), so its stages explode with no weapon art: the turrets seen on the wreck are the
+## ones painted into the gib images (boss_N_gib4, the core = the next stage's silhouette).
+static func gib_weapons(ship: ShipState) -> Array[WeaponState]:
+	var out: Array[WeaponState] = []
+	if ship.sys("weapons") == null:
+		return out
+	for w in ship.weapons:
+		if w.mount_index < ship.mounts.size():
+			out.append(w)
+	return out
+
+
 ## Jump progress 0..1 of the jump-out glare (-1 = none yet).
 func jump_out_progress() -> float:
 	if not jump_out or progress() <= JUMP_OUT_FROM:
