@@ -195,10 +195,6 @@ func box_at(p: Vector2) -> Vector2i:
 	return ShipInventory.NONE
 
 
-func sell_button_rect() -> Rect2:
-	return Rect2(P + Vector2(600 + 80, 330), Vector2(140, 36))
-
-
 # ------------------------------------------------------------------ input
 
 func _gui_input(event: InputEvent) -> void:
@@ -219,10 +215,6 @@ func _gui_input(event: InputEvent) -> void:
 
 func press(p: Vector2) -> void:
 	_cursor = p
-	if store_mode and profile.is_touch() and _selected != ShipInventory.NONE and sell_button_rect().has_point(p):
-		_sell(_selected)
-		_selected = ShipInventory.NONE
-		return
 	var b := box_at(p)
 	if b == ShipInventory.NONE or inv().item_at(run, b).is_empty():
 		_press = ShipInventory.NONE
@@ -588,8 +580,6 @@ func _draw_info(b: Vector2i) -> void:
 	var d := ItemInfoBox.content(String(it.kind), String(it.name), run.ship.sys(sysid) != null, run.engine.ae, ctx)
 	if not d.is_empty():
 		ItemInfoBox.draw(self, at, d)
-	if store_mode and profile.is_touch() and b == _selected:
-		ShipScreen.text_button(self, sell_button_rect(), "SELL (%d)" % inv().sell_value(run, b), "on")
 
 
 ## Store mode: we take the input over the whole frame, so the hovered BUY tab / CLOSE button highlights are ours.
