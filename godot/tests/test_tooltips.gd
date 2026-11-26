@@ -94,7 +94,8 @@ func _widths() -> void:
 	var long := "word ".repeat(80).strip_edges()
 	var b275 := FtlTooltip.box_size("", long, 275)
 	var b300 := FtlTooltip.box_size("", long, 300)
-	check("box width = widest line + 27 <= wrap + 27", [b275.x <= 275 + 27, b300.x <= 300 + 27, b300.x > 275 + 27],
+	# (measured widths = font_text_width, without the trailing postkern: the 300 px wrap's widest line measures 275)
+	check("box width = widest line + 27 <= wrap + 27", [b275.x <= 275 + 27, b300.x <= 300 + 27, b300.x > b275.x],
 		[true, true, true])
 	check("box height = lines × 12-font step + 18", b275.y, FtlTooltip.lines(long, 275).size()
 		* FtlData.ftl_line_height(12) + 18)

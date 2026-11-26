@@ -53,12 +53,13 @@ func _run() -> void:
 	check("id 0 baseline 12 line 15", FtlData.ftl_font_metrics(0), [1.0, 12, 15])
 
 	print("Text width (per-glyph rounding)")
-	check("HL2 @12 (61)", FtlData.ftl_text_width(61, SAMPLE), 201)
-	check("HL2 @24 (62)", FtlData.ftl_text_width(62, SAMPLE), 440)
-	check("JustinFont8 @19 (7)", FtlData.ftl_text_width(7, SAMPLE), 239)
-	check("num_font @24 (0)", FtlData.ftl_text_width(0, SAMPLE), 338)
-	check("'HH' @61: postkern rounded away at 1x", FtlData.ftl_text_width(61, "HH"), 14)
-	check("'HH' @62: +1 px per glyph at 2x", FtlData.ftl_text_width(62, "HH"), 30)
+	check("HL2 @12 (61)", FtlData.ftl_text_advance(61, SAMPLE), 201)
+	check("HL2 @24 (62)", FtlData.ftl_text_advance(62, SAMPLE), 440)
+	check("JustinFont8 @19 (7)", FtlData.ftl_text_advance(7, SAMPLE), 239)
+	check("num_font @24 (0)", FtlData.ftl_text_advance(0, SAMPLE), 338)
+	check("'HH' @61: postkern rounded away at 1x", FtlData.ftl_text_advance(61, "HH"), 14)
+	check("'HH' @62: +1 px per glyph at 2x", FtlData.ftl_text_advance(62, "HH"), 30)
+	check("'HH' @62 measured width (font_text_width = bounds, no trailing postkern)", FtlData.ftl_text_width(62, "HH"), 29)
 	check("missing code points are skipped", FtlData.ftl_text_width(61, "A一A"), FtlData.ftl_text_width(61, "AA"))
 	check("multi-line width = widest line", FtlData.ftl_text_width(61, "A\nAAA"), FtlData.ftl_text_width(61, "AAA"))
 	var lines := FtlData.ftl_wrap(9, "Heavy Laser Mark II", 55)
@@ -66,7 +67,7 @@ func _run() -> void:
 	check("wrap: words kept in order", " ".join(lines), "Heavy Laser Mark II")
 	check("wrap: more than one line", lines.size() > 1, true)
 	var b := hl2.ink_bounds("HULL", 2.0)
-	check("ink bounds 'HULL' @2x", [b.x, b.y], [0, FtlData.ftl_text_width(62, "HULL") - 1])
+	check("ink bounds 'HULL' @2x", [b.x, b.y], [0, FtlData.ftl_text_advance(62, "HULL") - 1])
 
 	print("HUD helpers")
 	check("tooltip size = text + (27, 18) + title", FtlTooltip.box_size("Shields", "Blocks projectiles.", 350),

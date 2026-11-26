@@ -25,10 +25,15 @@ extends RefCounted
 ##   Hooks `equipment_move`, `equipment_box_draw`, `equipment_draw_dragged`.
 ## - Fleet forecast: on the beacon map, the rebel fleet's edge after jump 2, 3, ... (vanilla draws jump 1) as thin
 ##   numbered outlines, until the zone covers the map (fleet_forecast.gd; hook `star_map_draw`).
+## - Weapon compare: a COMPARE panel right of the store window and of the equipment tab; weapon / drone cards dragged
+##   onto it (equipment, SELL tab, store boxes: nothing is moved, sold or bought) are compared in a table coloured
+##   better / worse / different (weapon_compare.gd, compare_panel.gd; hooks `equipment_drop`, `equipment_draw`,
+##   `store_input`, `store_draw`, `hud_ready` regions `store` / `equipment`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
 const FleetForecast := preload("fleet_forecast.gd")
+const Compare := preload("weapon_compare.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -40,6 +45,7 @@ const G_STATS := "qol_stats"
 const G_SPEED := "qol_speed"
 const G_CARDS := "qol_cards"
 const G_FLEET := "qol_fleet"
+const G_COMPARE := Compare.GROUP
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -74,11 +80,13 @@ const MANUAL_OFF := "qol_manual_off"  # drone meta: depowered by the player whil
 
 var ctx: ModContext
 var settings: Node
+var compare: Compare  # Weapon compare: slots, drags, comparison table
 
 
 func _mod_init(c: ModContext) -> void:
 	ctx = c
 	settings = c.settings
+	compare = Compare.new(self)
 	_declare()
 	c.listen(&"hud_draw.weapon_box", _draw_cooldown)
 	c.listen(&"hud_draw.ship_status", _draw_player_hull)
@@ -100,6 +108,11 @@ func _mod_init(c: ModContext) -> void:
 	c.add_filter(&"equipment_box_draw", _equipment_box_draw)
 	c.add_filter(&"equipment_draw_dragged", _equipment_draw_dragged)
 	c.listen(&"star_map_draw", _draw_fleet_forecast)
+	c.add_filter(&"equipment_drop", compare.equipment_drop)
+	c.add_filter(&"store_input", compare.store_input)
+	c.listen(&"store_draw", compare.store_draw)
+	c.listen(&"equipment_draw", compare.equipment_draw)
+	c.listen(&"run_started", func(r: RunState) -> void: compare.slots_for(r))
 	_load_texts()
 	_map_hyperspace()
 
@@ -141,6 +154,12 @@ func _declare() -> void:
 		"Beacon map: where the rebel fleet's edge will be after each of the next jumps, numbered.")
 	ctx.declare(G_FLEET, {"id": FLEET_EDGES, "label": "Future fleet edges (jump 2, 3, ...)", "default": true})
 	ctx.declare(G_FLEET, {"id": FLEET_NUMBERS, "label": "Jump numbers on the edges", "default": true})
+	ctx.declare_group(G_COMPARE, "Weapon compare",
+		"A COMPARE panel beside the store and the equipment tab: drop two weapons or drones to compare their stats.")
+	ctx.declare(G_COMPARE, {"id": Compare.PANEL_ON, "label": "COMPARE panel (drag cards from the equipment tab)",
+		"default": true})
+	ctx.declare(G_COMPARE, {"id": Compare.STORE_DRAG, "label": "Drag store weapons / drones to it (a click still buys)",
+		"default": true})
 
 
 ## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).
@@ -264,6 +283,9 @@ func _on_hud_ready(region: String, node: Control, ship: ShipState) -> void:
 	if region == "hud":
 		_add_speed_control(node)
 		return
+	if region == "store" or region == "equipment":
+		compare.add_panel(node)
+		return
 	if region != "drone_panel" or node.get_node_or_null("QolDroneAuto") != null:
 		return
 	var b: Control = AutoButton.new()
@@ -354,6 +376,8 @@ static func add_scanners(text: String) -> String:
 func _on_settings_changed(id: String, _value: Variant) -> void:
 	if id == SCANNERS_ON or id == "group:" + G_SCANNERS:
 		FtlData.clear_data_cache()  # ships created from now on read the re-patched blueprints
+	if (id == "group:" + G_COMPARE or id == Compare.PANEL_ON) and not compare.enabled():
+		compare.reset()  # turned off: the comparison is forgotten
 	if id == "group:" + G_SPEED and not settings.group_enabled(G_SPEED):
 		speed_index = SPEED_NORMAL  # turned off: back to 1x at once
 		restore_speed()

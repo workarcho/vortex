@@ -626,6 +626,9 @@ func _build() -> void:
 	enemy_space.mouse_released.connect(_on_enemy_mouse_released)
 	player_space.room_clicked.connect(_on_player_room_clicked)
 	Hooks.emit(&"hud_ready", "hud", hud_root, player_space.ship)
+	if run != null:  # windows a mod may dock to (child Controls in the window's own coordinates)
+		Hooks.emit(&"hud_ready", "store", store_view, player_space.ship)
+		Hooks.emit(&"hud_ready", "equipment", ship_screen.equip_view, player_space.ship)
 	_apply_view()
 
 

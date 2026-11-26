@@ -175,6 +175,10 @@ func _code_at(p: Vector2) -> int:
 
 
 func _gui_input(event: InputEvent) -> void:
+	# Hook `store_input`: a mod may take a pointer event first (cancel = consumed), e.g. a drag from a box.
+	if Hooks.is_cancel(Hooks.filter(&"store_input", event, self)):
+		accept_event()
+		return
 	if event is InputEventMouseMotion:
 		var c := _code_at(event.position)
 		if c != _hover:
@@ -273,16 +277,19 @@ func _draw() -> void:
 			_draw_sell()
 	else:
 		_draw_buy(st)
+	Hooks.emit(&"store_draw", self)  # mods: under the info box
 	_draw_info(st)
 	if not st.pending_confirm.is_empty():
 		_draw_confirm(st)
-	# 8. CLOSE TextButton on store_close_base.png.
-	_img("storeUI/store_close_base.png", WPOS + CLOSE_BASE)
+	# 8. CLOSE TextButton (103×32, cornerInset 4, font 63, auto width min 103 / margin 3) with its base image
+	# store_close_base.png at (−23, −7) (rules/store.md): the stepped plate and the TextButton label placement
+	# (MenuDraw.text_button), not a plain rectangle.
 	var cr := _w(CLOSE_RECT)
-	var hot := _hover == -10
-	draw_rect(cr, COL_SELECT if hot else COL_ON)
-	FtlData.draw_ftl_text(self, 63, FtlData.tr_id("button_close"), Vector2(cr.get_center().x, cr.position.y + 6),
-		COL_TEXT, 1)
+	var close := FtlData.tr_id("button_close")
+	cr.size.x = maxi(int(CLOSE_RECT.size.x), FtlData.ftl_text_width(63, close) + 6)
+	MenuDraw.text_button(self, {"rect": cr, "label": close, "font": 63, "corner": 4,
+		"base": "storeUI/store_close_base.png", "base_off": CLOSE_BASE - CLOSE_RECT.position,
+		"base_min": int(CLOSE_RECT.size.x)}, _hover == -10)
 
 
 ## Store::DrawBuySellTabText: font 63 at y 8, or font 62 at y 13 when wider than the limit.

@@ -41,6 +41,7 @@ func _run() -> void:
 	await _speed()
 	await _cards()
 	await _fleet()
+	await _compare()
 	Settings.reset_user()
 
 
@@ -600,3 +601,311 @@ func _fleet() -> void:
 	check("map drawn with the forecast on", v.visible, true)
 	group("qol_fleet", false)
 	v.queue_free()
+
+
+# ---------------------------------------------------------------- weapon compare
+
+func _mb(at: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = pressed
+	e.position = at
+	return e
+
+
+func _mm(at: Vector2) -> InputEventMouseMotion:
+	var e := InputEventMouseMotion.new()
+	e.position = at
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return e
+
+
+## Press at `a`, move past the drag threshold, move to `b`, release there (all on `c._gui_input`, local coords).
+func _drag_on(c: Control, a: Vector2, b: Vector2) -> void:
+	c._gui_input(_mb(a, true))
+	c._gui_input(_mm(a + Vector2(12, 0)))
+	c._gui_input(_mm(b))
+	c._gui_input(_mb(b, false))
+
+
+func _click_on(c: Control, a: Vector2) -> void:
+	c._gui_input(_mb(a, true))
+	c._gui_input(_mb(a, false))
+
+
+## A run with an open store (BUY tab): weapons LASER_BURST_2, LASER_HEAVY_1, BEAM_1 (codes 0-2), drones COMBAT_1,
+## DEFENSE_1 (codes 3-4), 1000 scrap; a StoreView with its compare panel. [run, StoreView, panel]
+func _cmp_store(touch := false) -> Array:
+	var r := RunState.new_run(5)
+	for i in 10:
+		if r.phase == RunState.Phase.DIALOG:
+			r.choose(0)
+		elif r.phase == RunState.Phase.MESSAGE:
+			r.apply(RunIntent.make(RunIntent.CONTINUE))
+	r.enemy = {}
+	var st := RunStore.new()
+	st.sections = [{"type": RunStore.WEAPONS, "boxes": [st._offer("weapon", "LASER_BURST_2"),
+		st._offer("weapon", "LASER_HEAVY_1"), st._offer("weapon", "BEAM_1")]}, {"type": RunStore.DRONES, "boxes": [
+		st._offer("drone", "COMBAT_1"), st._offer("drone", "DEFENSE_1"),
+		{"kind": "drone", "name": "", "price": -1, "count": -1, "extra": {}}]}]
+	st.resources = {"fuel": {"count": 3, "price": 3}, "missiles": {"count": 2, "price": 6},
+		"drones": {"count": 2, "price": 8}}
+	r.beacon().shop = st
+	r.store_open = true
+	r.store_tab = 0
+	r.ship.scrap = 1000
+	var prof := InputProfile.new(InputProfile.TOUCH if touch else InputProfile.PC)
+	prof.run = r
+	var sv := StoreView.new()
+	sv.setup(r, prof)
+	add_child(sv)
+	Hooks.emit(&"hud_ready", "store", sv, r.ship)
+	return [r, sv, sv.get_node_or_null("QolCompare")]
+
+
+func _store_box(sv: StoreView, code: int) -> Vector2:
+	for e in sv.layout():
+		if int(e[1]) == code:
+			return (e[0] as Rect2).get_center()
+	return Vector2(-1, -1)
+
+
+## A slot's centre in the host's coordinates.
+func _slot_at(pn: Control, i: int) -> Vector2:
+	return pn.slot_rect(i).get_center() + pn.position
+
+
+func _frames(n := 2) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _rows_by_id(rows: Array) -> Dictionary:
+	var by := {}
+	for row in rows:
+		by[row.id] = [row.a, row.b, row.ca, row.cb]
+	return by
+
+
+func _compare() -> void:
+	print("Weapon compare")
+	var cmp: Object = qol.compare
+	# --- group OFF: no panel, a drag from the store records nothing and buys nothing.
+	var k := _cmp_store()
+	var r: RunState = k[0]
+	var sv: StoreView = k[1]
+	var pn: Control = k[2]
+	check("panel added to the store", pn != null, true)
+	await _frames()
+	check("OFF: panel hidden", pn.visible, false)
+	var scrap := r.ship.scrap
+	_drag_on(sv, _store_box(sv, 0), _slot_at(pn, 0))
+	check("OFF: store drag records nothing, buys nothing", [cmp.names(r), r.ship.scrap], [["", ""], scrap])
+	check("OFF: nothing can be recorded", cmp.put(r, 0, "weapon", "LASER_BURST_2"), false)
+	sv.queue_free()
+	# --- group ON, PC store.
+	group("qol_compare", true)
+	k = _cmp_store()
+	r = k[0]
+	sv = k[1]
+	pn = k[2]
+	await _frames()
+	var pr := Rect2(pn.position, pn.size)
+	check("ON: panel shown right of the window, clear of CLOSE", [pn.visible, pr.intersects(Rect2(StoreView.WPOS,
+		StoreView.WSIZE)), pr.intersects(StoreView._w(StoreView.CLOSE_RECT).grow(10)), pr.end.y <= 720.0],
+		[true, false, false, true])
+	var st := r.store()
+	scrap = r.ship.scrap
+	var nw := r.ship.weapons.size()
+	_drag_on(sv, _store_box(sv, 0), _slot_at(pn, 0))
+	check("store drag -> slot 1: recorded, nothing bought", [cmp.names(r), r.ship.scrap, st.offer(0, 0).count,
+		r.ship.weapons.size()], [["LASER_BURST_2", ""], scrap, 1, nw])
+	check("  reference: name + where it came from", cmp.slots_for(r)[0].from, {"where": "store", "code": 0})
+	_drag_on(sv, _store_box(sv, 1), _slot_at(pn, 1))
+	check("store drag -> slot 2", cmp.names(r), ["LASER_BURST_2", "LASER_HEAVY_1"])
+	_drag_on(sv, _store_box(sv, 2), Vector2(600, 600))
+	check("store drag dropped elsewhere: nothing", [cmp.names(r), r.ship.scrap, st.offer(0, 2).count],
+		[["LASER_BURST_2", "LASER_HEAVY_1"], scrap, 1])
+	# Dragged card drawn at the pointer while the drag lasts.
+	sv._gui_input(_mb(_store_box(sv, 2), true))
+	sv._gui_input(_mm(_store_box(sv, 2) + Vector2(30, 0)))
+	await _frames()
+	check("  the dragged store card follows the pointer", pn.drawn_drag, {"kind": "weapon", "name": "BEAM_1"})
+	sv._gui_input(_mb(_store_box(sv, 2), false))
+	check("  released on its own box after a drag: no purchase", [r.ship.scrap, st.offer(0, 2).count], [scrap, 1])
+	# A plain click still buys (PC).
+	_click_on(sv, _store_box(sv, 2))
+	check("click on a store weapon still buys", [r.ship.scrap < scrap, st.offer(0, 2).count], [true, 0])
+	# A small jitter (< 9 px) is still a click.
+	scrap = r.ship.scrap
+	sv._gui_input(_mb(_store_box(sv, 3), true))
+	sv._gui_input(_mm(_store_box(sv, 3) + Vector2(4, 0)))
+	sv._gui_input(_mb(_store_box(sv, 3) + Vector2(4, 0), false))
+	check("click with a 4 px jitter still buys (drone)", [r.ship.scrap < scrap, st.offer(1, 0).count], [true, 0])
+	# Kinds: a drone dropped on slot 2 while weapons are compared starts a new comparison.
+	_drag_on(sv, _store_box(sv, 4), _slot_at(pn, 1))
+	check("drone onto a weapon comparison: replaces both", cmp.names(r), ["", "DEFENSE_1"])
+	check("  kind kept", cmp.slots_for(r)[1].kind, "drone")
+	check("augment / crew never comparable", [cmp.put(r, 0, "augment", "SCRAP_COLLECTOR"),
+		cmp.put(r, 0, "crew", "human")], [false, false])
+	cmp.put(r, 0, "drone", "COMBAT_1")
+	check("drone + drone kept together", cmp.names(r), ["COMBAT_1", "DEFENSE_1"])
+	# Tooltip: two cards = the comparison table, one = the item info box.
+	TooltipService.debug_pointer = pn.get_global_transform() * pn.slot_rect(0).get_center()
+	await _frames()
+	check("hover a card (two filled): comparison table", pn.drawn_tip, "table")
+	cmp.clear(r, 1)
+	await _frames()
+	check("hover the only card: item info box", pn.drawn_tip, "info")
+	TooltipService.debug_pointer = pn.get_global_transform() * pn.slot_rect(1).get_center()
+	await _frames()
+	check("hover the empty slot: nothing", pn.drawn_tip, "")
+	TooltipService.debug_pointer = null
+	# Clearing: the x, a right click, dragging the card out; dragging onto the other slot swaps.
+	cmp.put(r, 1, "drone", "DEFENSE_1")
+	_drag_on(pn, pn.slot_rect(0).get_center(), pn.slot_rect(1).get_center())
+	check("card dragged onto the other slot: swap", cmp.names(r), ["DEFENSE_1", "COMBAT_1"])
+	_click_on(pn, pn.x_rect(0).get_center())
+	check("x clears the card", cmp.names(r), ["", "COMBAT_1"])
+	_drag_on(pn, pn.slot_rect(1).get_center(), Vector2(-300, 0))
+	check("card dragged out of the panel: cleared", cmp.names(r), ["", ""])
+	cmp.put(r, 0, "weapon", "LASER_BURST_2")
+	pn._gui_input(_mb(pn.slot_rect(0).get_center(), true, MOUSE_BUTTON_RIGHT))
+	check("right click clears", cmp.names(r), ["", ""])
+	_click_on(pn, pn.slot_rect(0).get_center())
+	check("click on an empty slot: nothing", cmp.names(r), ["", ""])
+	# SELL tab: the store's equipment view drags onto the store's panel; nothing is sold.
+	var sell := EquipmentView.new()
+	sell.setup(r, sv.profile)
+	sv.embed_sell_view(sell)
+	r.store_tab = 1
+	await _frames(3)
+	scrap = r.ship.scrap
+	var ws := _wnames(r)
+	_drag_on(sell, sell.box_rect(_wbox(0)).get_center(), _slot_at(pn, 1))
+	check("SELL tab drag -> slot 2: recorded, nothing sold or moved", [cmp.names(r)[1], r.ship.scrap, _wnames(r)],
+		[ws[0], scrap, ws])
+	check("  panel above the SELL view (gets its input first)", pn.get_index() > sell.get_index(), true)
+	r.store_tab = 0
+	sv.queue_free()
+	# --- touch store: a finger drag records, tap + tap still buys.
+	k = _cmp_store(true)
+	r = k[0]
+	sv = k[1]
+	pn = k[2]
+	await _frames()
+	scrap = r.ship.scrap
+	_drag_on(sv, _store_box(sv, 1), _slot_at(pn, 0))
+	check("touch: finger drag records the store weapon, no purchase", [cmp.names(r), r.ship.scrap,
+		r.store().offer(0, 1).count], [["LASER_HEAVY_1", ""], scrap, 1])
+	_click_on(sv, _store_box(sv, 1))
+	check("touch: first tap selects", [r.store_selected, r.ship.scrap], [1, scrap])
+	_click_on(sv, _store_box(sv, 1))
+	check("touch: second tap buys", [r.ship.scrap < scrap, r.store().offer(0, 1).count], [true, 0])
+	check("touch: x hit area grown for the finger", pn.x_rect(0).size.x >= 28.0, true)
+	var store_run := r
+	sv.queue_free()
+	# --- equipment tab: drags from weapon slots and cargo record without moving anything; persistence.
+	k = _card_setup()
+	r = k[0]
+	var ev: EquipmentView = k[2]
+	Hooks.emit(&"hud_ready", "equipment", ev, r.ship)
+	pn = ev.get_node_or_null("QolCompare")
+	await _frames(3)
+	check("equipment: panel shown", [pn != null, pn.visible], [true, true])
+	check("  clear of the ACCEPT button", Rect2(pn.position, pn.size).intersects(Rect2(ShipScreen.P +
+		ShipScreen.DONE_BASE, Vector2(180, 50))), false)
+	check("new run: empty comparison", cmp.names(r), ["", ""])
+	var w := _wnames(r)
+	_drag_on(ev, ev.box_rect(_wbox(1)).get_center(), _slot_at(pn, 0))
+	check("equipment drag -> slot 1: recorded, weapons unchanged", [cmp.names(r), _wnames(r)], [[w[1], ""], w])
+	check("  reference: the box it came from", cmp.slots_for(r)[0].from, {"where": "ship", "box": _wbox(1)})
+	r.give_item("weapon", "ION_1")  # weapon slots full: into cargo
+	var cb := Vector2i(-1, -1)
+	for i in 4:
+		if ev.inv().item_at(r, Vector2i(ShipInventory.CARGO, i)).get("name", "") == "ION_1":
+			cb = Vector2i(ShipInventory.CARGO, i)
+	_drag_on(ev, ev.box_rect(cb).get_center(), _slot_at(pn, 1))
+	check("cargo drag -> slot 2: recorded, still in cargo", [cmp.names(r), ev.inv().item_at(r, cb).get("name", "")],
+		[[w[1], "ION_1"], "ION_1"])
+	ev.press(ev.box_rect(_wbox(0)).get_center())
+	TooltipService.debug_pointer = ev.get_global_transform() * _slot_at(pn, 0)
+	await _frames()
+	check("  while dragging: no tooltip", pn.drawn_tip, "")
+	ev.release(_slot_at(pn, 0))
+	TooltipService.debug_pointer = null
+	check("drop on a filled slot replaces it, the weapon stays", [cmp.names(r), _wnames(r)], [[w[0], "ION_1"], w])
+	_drag_on(ev, ev.box_rect(_wbox(2)).get_center(), ev.box_rect(_wbox(3)).get_center())
+	check("other drops keep the vanilla swap", _wnames(r), [w[0], w[1], w[3], w[2]])
+	# Persistence: close and reopen the ship screen, then the store of the same run.
+	r.apply(ShipManagement.make(RunIntent.CLOSE_SHIP_SCREEN))
+	await _frames()
+	r.apply(ShipManagement.make(RunIntent.OPEN_SHIP_SCREEN, {"arg": 2}))
+	await _frames()
+	check("ship screen closed and reopened: slots kept", cmp.names(r), [w[0], "ION_1"])
+	var prof := InputProfile.new(InputProfile.PC)
+	prof.run = r
+	var st2 := RunStore.new()
+	st2.sections = [{"type": RunStore.WEAPONS, "boxes": [st2._offer("weapon", "BEAM_1")]}]
+	st2.resources = {"fuel": {"count": 0, "price": 3}, "missiles": {"count": 0, "price": 6},
+		"drones": {"count": 0, "price": 8}}
+	r.beacon().shop = st2
+	r.store_open = true
+	r.store_tab = 0
+	var sv2 := StoreView.new()
+	sv2.setup(r, prof)
+	add_child(sv2)
+	Hooks.emit(&"hud_ready", "store", sv2, r.ship)
+	await _frames()
+	var pn2: Control = sv2.get_node_or_null("QolCompare")
+	check("store of the same run: the same two cards", [pn2.visible, cmp.names(r)], [true, [w[0], "ION_1"]])
+	TooltipService.debug_pointer = pn2.get_global_transform() * pn2.slot_rect(1).get_center()
+	await _frames()
+	check("  table in the store too", pn2.drawn_tip, "table")
+	TooltipService.debug_pointer = null
+	check("another run: its own (empty) comparison", cmp.names(store_run), ["", ""])
+	check("back to this run: a new comparison (one run at a time)", cmp.names(r), ["", ""])
+	cmp.put(r, 0, "weapon", "LASER_BURST_2")
+	# Group off: everything reset and inert.
+	group("qol_compare", false)
+	await _frames()
+	check("group OFF: reset, panels hidden", [cmp.names(r), pn.visible, pn2.visible], [["", ""], false, false])
+	r.store_open = false
+	w = _wnames(r)
+	_drag_on(ev, ev.box_rect(_wbox(0)).get_center(), _slot_at(pn, 0))
+	check("group OFF: equipment drop on the panel spot does nothing", [cmp.names(r), _wnames(r)], [["", ""], w])
+	sv2.queue_free()
+	k[1].queue_free()
+	# --- comparison colours (LASER_BURST_2 = Dual Lasers vs LASER_HEAVY_1 = Heavy Laser I).
+	group("qol_compare", true)
+	var G := Color(FtlColors.GREEN)
+	var R: Color = cmp.COL_WORSE
+	var B := Color(FtlColors.BLUE)
+	var W := Color.WHITE
+	var by := _rows_by_id(cmp.compare_rows({"kind": "weapon", "name": "LASER_BURST_2"}, {"kind": "weapon",
+		"name": "LASER_HEAVY_1"}))
+	check("BURST_2 vs HEAVY_1: type equal (white)", by.type, ["Laser", "Laser", W, W])
+	check("  power 1 = 1 (white)", by.power, ["1", "1", W, W])
+	check("  charge 10s vs 9s: lower better", by.charge, ["10s", "9s", R, G])
+	check("  shots 2 vs 1: higher better", by.shots, ["2", "1", G, R])
+	check("  damage 1 vs 2", by.damage, ["1", "2", R, G])
+	check("  volley 2 = 2", by.volley, ["2", "2", W, W])
+	check("  fire 10% vs 30%", by.fire, ["10%", "30%", R, G])
+	check("  breach 0% vs 30%", by.breach, ["0%", "30%", R, G])
+	check("  price 25 vs 50: lower better", by.price, ["25", "50", G, R])
+	check("  no rows for stats neither has (ion, pierce, beam length)", [by.has("ion"), by.has("pierce"),
+		by.has("length")], [false, false, false])
+	by = _rows_by_id(cmp.compare_rows({"kind": "weapon", "name": "LASER_BURST_2"}, {"kind": "weapon",
+		"name": "BEAM_1"}))
+	check("laser vs beam: type / shots / beam length blue", [by.type.slice(2), by.shots, by.length.slice(2)],
+		[[B, B], ["2", "-", B, B], [B, B]])
+	by = _rows_by_id(cmp.compare_rows({"kind": "drone", "name": "COMBAT_1"}, {"kind": "drone", "name": "DEFENSE_2"}))
+	check("drones COMBAT_1 vs DEFENSE_2: power 2 vs 3, price 50 vs 70", [by.power, by.price],
+		[["2", "3", G, R], ["50", "70", G, R]])
+	check("  type and weapon blue, fire delay 1s vs 0.88s", [by.type.slice(2), by.weapon.slice(2),
+		by.fire_delay.slice(2)], [[B, B], [B, B], [R, G]])
+	check("colour rule: lower-better / higher-better / unordered / missing / equal", [cmp.colors(3, 5, -1),
+		cmp.colors(3, 5, 1), cmp.colors("A", "B", 0), cmp.colors(null, 2, 1), cmp.colors(2.0, 2, 1)],
+		[[G, R], [R, G], [B, B], [B, B], [W, W]])
+	group("qol_compare", false)
+	await _frames()

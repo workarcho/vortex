@@ -78,6 +78,11 @@ const SLUG_GEL_TINT := Color8(207, 70, 253)  # COLOR_PURPLE [inferred value]
 
 
 var hide_interior := false  # hangar HIDE ROOMS (bShowRoom false): weapons, hull and thrusters only
+## Hangar ship (ShipManager::iCustomizeMode 2, set every frame by ShipBuilder::OnLoop): RenderWeapons passes
+## forceVisual = true to ProjectileFactory::OnRender @ 0040bf80, which calls WeaponAnimation::SetChargedLevel(1.0)
+## and SetPowered(true) before drawing. So the (unpowered) starting weapons slide out of the hull over 0.5 s and
+## show their chargedFrame, whatever their power.
+var customize_mode := false
 var drew_interior := false  # the last _draw_ship drew rooms / crew (past the interior gate); for tests
 ## Camera rotation this view is shown with (Space.fixed_rotation; main.gd split layout: PI / 2, the ship faces up).
 ## What is meant to be read upright — system symbols, crew (sprite, outline, health bar, status icons), fires,
@@ -814,7 +819,7 @@ func _process(delta: float) -> void:
 	for w in ship.weapons + ship.artillery:
 		if ship.is_destroyed():
 			break  # the weapon art is frozen on its gib (the ship's loop no longer runs)
-		var target := 1.0 if w.powered else 0.0
+		var target := 1.0 if w.powered or customize_mode else 0.0
 		weapon_slide[w] = move_toward(weapon_slide.get(w, 0.0), target, delta / WeaponArt.SLIDE_TIME)
 	_track_health(delta)
 	_update_healing(delta)
@@ -974,7 +979,7 @@ func _draw_ship() -> void:
 		for w: WeaponState in ship.weapons + ship.artillery:
 			if w.mount_index < ship.mounts.size():
 				WeaponArt.draw(self, w, ship.mounts[w.mount_index], ship.mount_position(w.mount_index),
-					weapon_slide.get(w, 1.0), 0 if w.is_artillery else wl, mod)
+					weapon_slide.get(w, 1.0), 0 if w.is_artillery else wl, mod, Transform2D.IDENTITY, customize_mode)
 	# Hangar HIDE ROOMS (ShipManager::bShowRoom false, set from ShipBuilder::bShowRooms): RenderWeapons, then
 	# Ship::OnRenderJump(0) — the hull at alpha 1, a zero-size glare and, on bShowEngines ships, the thrusters at
 	# alpha 1 whatever the engines do. No floor image, rooms, interiors, doors, symbols or crew.

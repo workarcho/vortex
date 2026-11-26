@@ -119,10 +119,11 @@ static func rnd(x: float) -> int:
 	return int(floorf(x + 0.5)) if x >= 0.0 else -int(floorf(-x + 0.5))
 
 
-## Glyph quads of one line at scale s, pen starting at 0: [[code point, gx], ...] and the final pen.
-func layout_line(text: String, s: float) -> Array:
+## Glyph quads of one line at scale s, pen starting at `pen0` (font_bitmap_render: the pen starts at the origin x,
+## which can be fractional for centred text): [[code point, gx], ...] and the final pen.
+func layout_line(text: String, s: float, pen0 := 0.0) -> Array:
 	var out := []
-	var pen := 0.0
+	var pen := pen0
 	for i in text.length():
 		var g: PackedInt32Array = glyphs.get(text.unicode_at(i), PackedInt32Array())
 		if g.is_empty():
@@ -138,14 +139,21 @@ func line_width(text: String, s: float) -> int:
 	return rnd(layout_line(text, s)[1])
 
 
-## Rounded ink bounds [left, right] of a line (font_bitmap_get_text_bounds).
+## Rounded bounds [left, right] of a line (font_bitmap_get_text_bounds @ 00621190): both start at 0; per glyph
+## (zero-width ones included) left = min(left, round(pen + prekern·s)), right = max(right, round(pen + prekern·s +
+## w·s)), then pen = round(pen + prekern·s) + (w + postkern)·s. font_create_text centres on x − (left + right) / 2,
+## unrounded (the glyphs are rounded from that fractional pen).
 func ink_bounds(text: String, s: float) -> Vector2i:
-	var l := 1 << 30
-	var r := -(1 << 30)
-	for q in layout_line(text, s)[0]:
-		var g: PackedInt32Array = q[0]
-		if g[2] == 0:
+	var l := 0
+	var r := 0
+	var pen := 0.0
+	for i in text.length():
+		var g: PackedInt32Array = glyphs.get(text.unicode_at(i), PackedInt32Array())
+		if g.is_empty():
 			continue
-		l = mini(l, q[1])
-		r = maxi(r, q[1] + rnd(g[2] * s))
-	return Vector2i(0, 0) if l > r else Vector2i(l, r)
+		var x := pen + g[5] / 256.0 * s
+		var gx := rnd(x)
+		l = mini(l, gx)
+		r = maxi(r, rnd(x + g[2] * s))
+		pen = gx + (g[2] + g[6] / 256.0) * s
+	return Vector2i(l, r)

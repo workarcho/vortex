@@ -9,8 +9,13 @@ class_name WeaponIcon
 static func draw(ci: CanvasItem, tex: Texture2D, src: Rect2, centre: Vector2, color := Color.WHITE) -> void:
 	if tex == null:
 		return
+	# RenderIcon @ 004578e0: GL_Rotate(90) then GL_Translate(−(int)w / 2, −(int)h / 2) (C integer halves), the frame
+	# drawn mirrored inside [0, w]. Our mirror is the scale (−1, 1), which flips the rect itself, so the pre-mirror rect
+	# starts at −(w − w / 2): an odd-sized frame lands on the same pixels as FTL's (not half a pixel off).
 	ci.draw_set_transform(centre, PI / 2, Vector2(-1, 1))  # scale (mirror) first, then the rotation
-	ci.draw_texture_rect_region(tex, Rect2(-src.size / 2, src.size), src, color)
+	var w := int(src.size.x)
+	var h := int(src.size.y)
+	ci.draw_texture_rect_region(tex, Rect2(Vector2(-(w - w / 2), -(h / 2)), src.size), src, color)
 	ci.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 
 

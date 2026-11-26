@@ -39,6 +39,16 @@ var _press_name := ""
 var _press_pos := Vector2.ZERO
 var _press_on_ship := false
 var ship_list: ShipListView  # LIST → ShipSelect overlay
+# Background decoration (ShipBuilder::Open @ 004e2b50 / OnLoop @ 004df500 / OnRender): `animations` = custom_type at
+# typingLoc (87, 96), custom_repair at repairingLoc1 (1090, 100) mirrored and at repairingLoc2 (1077, 342), each
+# Start(true) + SetLoop (frame 0 when the hangar opens, 1 s loops); `walkingMan` = custom_rock from walkingManLoc
+# (1245, 136), moved by OnLoop (see _walk_step). All drawn (Animation::OnRender, top-left at the position) after the
+# ship and the start box, before the name box and the equipment boxes. Exe-verified against the vanilla hangar shot.
+const DECOR_ANIMS := [["custom_type", Vector2(87, 96), false], ["custom_repair", Vector2(1090, 100), true],
+	["custom_repair", Vector2(1077, 342), false]]
+const WALK_FROM := Vector2(1245, 136)
+var _decor_t := 0.0  # seconds since the hangar opened (Animation::Update on frame time)
+var walk_pos := WALK_FROM  # ShipBuilder::walkingManPos
 
 
 func setup(t: TitleState, p: InputProfile) -> void:
@@ -77,6 +87,7 @@ func refresh() -> void:
 		ship_view = ShipView.new()  # a fresh view per ship (ShipView keeps per-ship animation state)
 		add_child(ship_view)
 		move_child(ship_view, 0)  # under `_over` (and the ship list)
+		ship_view.customize_mode = true  # iCustomizeMode 2: weapon art forced out, charged frame
 		ship_view.setup(title.preview)
 		customizing = -1
 		renaming = -2
@@ -94,6 +105,8 @@ func refresh() -> void:
 func _process(_d: float) -> void:
 	if title.preview != _view_for:
 		refresh()
+	_decor_t += _d
+	walk_pos = walk_step(walk_pos, _d * 16.0)
 	if title.preview != null:
 		# ShipBuilder::OnLoop -> ShipManager::OnLoop: the crew man their stations (typing animation).
 		title.preview.tick_crew_only(GameClock.factor(_d) / GameClock.BASE)
@@ -332,24 +345,30 @@ func _build_buttons() -> void:
 		_btn("back", Rect2(963, 112, 110, 32), T.make(T.HANGAR_BACK), "BACK", 62)
 
 
-const AE_PAD := 18  # AE button width = text + 18 [inferred; matches screenshot 38]
+const AE_MARGIN := 3  # ShipBuilder::Open: SetAutoWidth(true, false, 3, min) -> width = max(text + 2·3, min)
 
 
-## ShipBuilder::Open AE box: buttons auto-sized (text + AE_PAD) and widened (half each) until the title
-## (font 13) + 34 fits; box = 24 | off − 18 | 43 | on − 18 | 24 px slices of box_advanced.png, right edge at
-## 975 + 267; each button starts 9 px left of its slice; title centred over the box at y 400.
+## ShipBuilder::Open @ 004e2b50 AE box (DISABLED 109×22 / ENABLED 103×22 TextButtons, cornerInset 3, font 62, auto
+## width): each width = its label width + 6 (GetSize after SetAutoWidth); total = off + on + 55; extra =
+## max(0, title width (font 13) + 34 − total) goes half to each button (SetAutoWidth minimum = width + half);
+## box_advanced.png slices 24 | col 24 stretched to off − 18 | src 115..158 (43) | col 158 stretched to on − 18 |
+## src 243..end, from x = 975 + 267 − total (right edge 1242), y 384; each button 9 px left of its stretched
+## slice, y 425. Title (OnRender) centred at 1109 + advancedTitleOffset, advancedTitleOffset = (267 − total) / 2
+## (C integer division), y 400.
 func ae_geometry() -> Dictionary:
-	var offw := FtlData.ftl_text_width(62, FtlData.tr_id("advanced_off_button")) + AE_PAD
-	var onw := FtlData.ftl_text_width(62, FtlData.tr_id("advanced_on_button")) + AE_PAD
+	var offw := FtlData.ftl_text_width(62, FtlData.tr_id("advanced_off_button")) + 2 * AE_MARGIN
+	var onw := FtlData.ftl_text_width(62, FtlData.tr_id("advanced_on_button")) + 2 * AE_MARGIN
 	var total := offw + onw + 55
 	var extra := maxi(0, FtlData.ftl_text_width(13, FtlData.tr_id("hangar_advanced_title")) + 34 - total)
-	offw += extra / 2
-	onw += extra - extra / 2
+	offw += extra >> 1
+	onw += extra - (extra >> 1)
 	total = offw + onw + 55
 	var x0 := 975 + 267 - total
+	var half := 267 - total
+	half = half / 2 if half >= 0 else -((-half) / 2)
 	return {"x": x0, "total": total, "offw": offw, "onw": onw,
 		"off": Rect2(x0 + 24 - 9, 425, offw, 22), "on": Rect2(x0 + 24 + offw - 18 + 43 - 9, 425, onw, 22),
-		"title_x": 1109 + (267 - total) / 2.0}
+		"title_x": 1109 + half}
 
 
 func button_at(p: Vector2) -> String:
@@ -535,15 +554,53 @@ func _slices(tex: Texture2D, at: Vector2, parts: Array) -> void:
 		x += p[2]
 
 
+## ShipBuilder::OnLoop walking man, per frame with f = speed factor (real seconds × 16): y += f; past y 400 also
+## x += f; past y 460 back to (1275, 100); then, while y ≤ 460, x −= f when x > 1245 and y < 400 (so: down at
+## x 1245, down-right from y 400, and from the restart diagonally down-left until x 1245).
+static func walk_step(p: Vector2, f: float) -> Vector2:
+	p.y += f
+	if p.y > 400.0:
+		p.x += f
+	if p.y > 460.0:
+		p = Vector2(1275, 100)
+		p.x -= f
+	elif p.x > 1245.0 and p.y < 400.0:
+		p.x -= f
+	return p
+
+
+## Animation::OnRender of a looping strip: frame int(t / time · n) mod n, top-left at `at` (integer position),
+## `mirror` = drawn flipped inside its frame.
+func _decor_anim(ci: CanvasItem, anim_name: String, at: Vector2, mirror: bool) -> void:
+	var a := FtlData.anim(anim_name)
+	if a.is_empty():
+		return
+	var frames: Array = a.frames
+	var tm := maxf(float(a.time), 0.001)
+	var src: Rect2 = frames[int(fmod(_decor_t, tm) / tm * frames.size()) % frames.size()]
+	var dst := Rect2(at.floor(), src.size)
+	if mirror:
+		ci.draw_set_transform(Vector2(dst.position.x * 2 + src.size.x, 0), 0, Vector2(-1, 1))
+	ci.draw_texture_rect_region(a.texture, dst, src)
+	if mirror:
+		ci.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+
 func _draw_over() -> void:
 	var ci := _over
+	var gated := title.needs_ae() and not title.ae
 	var start_box := FtlData.texture("img/customizeUI/box_start.png")
 	if start_box:
-		ci.draw_texture(start_box, Vector2(1249 - start_box.get_width(), 0))
-	if title.needs_ae() and not title.ae:
+		# OnRender draws startButtonBox before GL_RemoveColorTint: tinted 0.5 with the gated ship.
+		ci.draw_texture(start_box, Vector2(1249 - start_box.get_width(), 0),
+			Color(0.5, 0.5, 0.5) if gated else Color.WHITE)
+	if gated:
 		var w := FtlData.texture("img/customizeUI/advanced_warning.png")
 		if w:
 			ci.draw_texture(w, Vector2(630, 213) - w.get_size() / 2)  # centred on enableAdvancedLoc
+	for d in DECOR_ANIMS:
+		_decor_anim(ci, d[0], d[1], d[2])
+	_decor_anim(ci, "custom_rock", Vector2(int(walk_pos.x), int(walk_pos.y)), false)
 	# Name box + ship name (TextInput font 24 centred at x 273, y 7).
 	_img(ci, "customizeUI/box_shipname.png", Vector2(6, 8))
 	var nm := title.ship_name
@@ -574,11 +631,11 @@ func _draw_over() -> void:
 func _customize_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 	var r: Rect2 = b.rect
 	var st := "selected" if hot or b.state == "selected" else "on"
-	MenuDraw.img(ci, "customizeUI/box_crewcustom_%s.png" % st, r.position - Vector2(4, 6))
-	ci.draw_rect(r, MenuDraw.COL_SELECT if st == "selected" else MenuDraw.COL_ON)
-	ci.draw_rect(r.grow(-1), MenuDraw.COL_TEXT, false, 1.0)
-	FtlData.draw_ftl_text(ci, 51, String(b.label), Vector2(r.get_center().x, r.position.y + 2), MenuDraw.COL_TEXT,
-		FtlFont.Align.CENTER)
+	# CrewCustomizeBox ctor / OnRender: the box image at button − (4, 8), then the TextButton itself (92×12,
+	# cornerInset 2, font 51): its stepped plate and the label (MenuDraw.text_button), no extra outline.
+	MenuDraw.img(ci, "customizeUI/box_crewcustom_%s.png" % st, r.position - Vector2(4, 8))
+	MenuDraw.text_button(ci, {"rect": r, "label": String(b.label), "font": 51, "corner": 2,
+		"state": "selected" if st == "selected" else "on"}, false)
 
 
 func _draw_equipment(ci: CanvasItem) -> void:
@@ -653,8 +710,10 @@ func _draw_crew(ci: CanvasItem) -> void:
 		FtlData.draw_ftl_text(ci, 10, nm, c + Vector2(102, 8), Color.WHITE, FtlFont.Align.CENTER)
 
 
-## SystemCustomBox: `customizeUI/box_system_on.png` at (x + 13, 380), the system icon and its level bars
-## [inferred inner placement].
+## SystemCustomBox (ctor @ 004d05c0, OnRender @ 004d6200): Button `customizeUI/box_system` at (x + 13, y − 45), then
+## SystemBox::OnRender with bSimplePower: ShipSystem::RenderPowerBoxesPlain(x, y, 16, 6, 2, level, 0, level) =
+## level bars 16×6, gap 2, at x + (64 − 16) / 2, bottom bar top at y + 8, upward, COLOR_GREEN; then
+## RenderSystemSymbol(forceColor 0) = the green icon at the box location.
 func _draw_systems(ci: CanvasItem) -> void:
 	var x := SYS_X
 	for id in SYSTEM_IDS:
@@ -664,9 +723,9 @@ func _draw_systems(ci: CanvasItem) -> void:
 		_img(ci, "customizeUI/box_system_on.png", Vector2(x + 13, SYS_Y - 45))
 		var icon := FtlData.texture("img/icons/s_%s_green1.png" % id)
 		if icon:
-			ci.draw_texture(icon, Vector2(x + 32, SYS_Y + 30) - icon.get_size() / 2)
+			ci.draw_texture(icon, Vector2(x, SYS_Y))  # icon primitive at (0, 0) of the box location
 		for k in s.level:
-			ci.draw_rect(Rect2(x + 22, SYS_Y + 8 - 8 * k, 20, 6), Color8(100, 255, 100))
+			ci.draw_rect(Rect2(x + 24, SYS_Y + 8 - 8 * k, 16, 6), Color8(100, 255, 100))
 		x += 38
 
 

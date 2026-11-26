@@ -20,8 +20,10 @@ const QUEST_SHIPS := [1, 2, 4, 5, 6, 7, 8]
 ## 1 px row per step, each row 1 px narrower per side towards the edge, then the full-width middle block. There is
 ## NO outline in the button itself: the dark ring around FTL's buttons is part of the art they sit on (the menu
 ## box, `escape_main.png`, `box_shipselect.png`, the base image, ...). `b.rim` (ours, not FTL) adds a 2 px
-## COLOR_BUTTON_TEXT ring inside the plate for our own buttons that have no art behind them. Label centred
-## (y = centre − lineHeight / 2) in COLOR_BUTTON_TEXT.
+## COLOR_BUTTON_TEXT ring inside the plate for our own buttons that have no art behind them. Label in
+## COLOR_BUTTON_TEXT, easy_printCenter per line at x = width / 2 + x, y = height / 2 + y − (lines · lineHeight) / 2
+## + textYOffset (integer maths); lineHeight = the font's line height, textYOffset from TextButton::SetFont
+## (`text_y_offset`). `b.y_off` / `b.line_h` override them (ours).
 static func text_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 	var r: Rect2 = b.rect
 	var st := String(b.get("state", "on"))
@@ -45,10 +47,26 @@ static func text_button(ci: CanvasItem, b: Dictionary, hot: bool) -> void:
 	var label := String(b.get("label", ""))
 	var lines := label.count("\n") + 1
 	var lh := int(b.get("line_h", FtlData.ftl_line_height(f)))  # TextButton::lineHeight
-	var y := r.position.y + r.size.y / 2.0 - lines * lh / 2.0 + float(b.get("y_off", 1))
+	var x := int(r.size.x) / 2 + int(r.position.x)
+	var y := int(r.size.y) / 2 + int(r.position.y) - lines * lh / 2 + int(b.get("y_off", text_y_offset(f)))
 	for line in label.split("\n"):
-		FtlData.draw_ftl_text(ci, f, line, Vector2(r.get_center().x, y), COL_TEXT, FtlFont.Align.CENTER)
+		FtlData.draw_ftl_text(ci, f, line, Vector2(x, y), COL_TEXT, FtlFont.Align.CENTER)
 		y += lh
+
+
+## TextButton::SetFont @ 00575db0: textYOffset per font id — 52 / 62: 2, 63: 4, 64: 6, 12: 3, anything else
+## (51 / 61 included): 0.
+static func text_y_offset(font: int) -> int:
+	match font:
+		52, 62:
+			return 2
+		63:
+			return 4
+		64:
+			return 6
+		12:
+			return 3
+	return 0
 
 
 ## TextButton::InitPrimitives plate (GL_CreateMultiRectPrimitive): for i = corner .. 1 a 1 px row at

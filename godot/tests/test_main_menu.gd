@@ -52,6 +52,7 @@ func _run_all() -> void:
 	_test_stats_screen()
 	_test_ship_list()
 	_test_hangar_extras()
+	_test_hangar_vanilla()
 	_test_pause_menu()
 
 
@@ -356,6 +357,11 @@ func _test_mod_options() -> void:
 	check("close / defaults at the ControlsScreen positions", [o.buttons["close"].rect.end.x,
 		o.buttons["close"].rect.position.y, o.buttons["defaults"].rect.position], [1190.0, 619.0, Vector2(160, 619)])
 	check("group line from text_misc on/off", OptionsScreen.group_line("t_opt"), "Test group: Off")
+	# The test group is declared last: it may be on a later page of the feature list (more groups than fit).
+	var tpage := Settings.group_ids().find("t_opt") / o.per_page()
+	if tpage != o.page:
+		o.click(o.buttons["page:%d" % tpage].rect.get_center())
+	check("test group on the shown page", o.page_groups().has("t_opt"), true)
 	check("click a group selects it", [o.click(o.group_rect("t_opt").get_center()), o.selected], ["g:t_opt", "t_opt"])
 	check("selecting does not toggle", Settings.group_raw("t_opt"), false)
 	o.click(o.group_rect("t_opt").get_center())
@@ -574,11 +580,52 @@ func _test_hangar_extras() -> void:
 	sc.queue_free()
 
 
+## Pixel-matched against the vanilla 1.6.9 hangar at 1280×720 (exe: ShipBuilder / TextButton / ProjectileFactory).
+func _test_hangar_vanilla() -> void:
+	print("hangar: vanilla layout details")
+	var sc := _scene()
+	var t: TitleState = sc.title
+	t.apply(TitleState.make(TitleState.MENU_NEW_GAME))
+	var h: HangarView = sc.hangar_view
+	h.refresh()
+	# ProjectileFactory::OnRender(forceVisual = iCustomizeMode == 2): the unpowered starting weapons slide out and
+	# show their charged frame in the hangar; combat ships keep the power-driven slide.
+	var sv: ShipView = h.ship_view
+	check("hangar ship view in customize mode", sv.customize_mode, true)
+	check("starting weapons unpowered", t.preview.weapons.all(func(w): return not w.powered), true)
+	for i in 40:
+		sv._process(0.016)
+	check("weapon art slid fully out", t.preview.weapons.all(func(w): return is_equal_approx(sv.weapon_slide[w], 1.0)),
+		true)
+	check("plain ShipView keeps unpowered weapons retracted", ShipView.new().customize_mode, false)
+	# TextButton::SetFont textYOffset per font; TextButton::OnRender label y = h/2 + y − lines·lineHeight/2 + offset.
+	check("textYOffset 51/61/62/63/64/12", [51, 61, 62, 63, 64, 12].map(func(f): return MenuDraw.text_y_offset(f)),
+		[0, 0, 2, 4, 6, 3])
+	# AE box (ShipBuilder::Open): widths = label (measured) + 6; box right edge 1242.
+	var g := h.ae_geometry()
+	check("AE buttons = label + 6", [g.offw, g.onw], [FtlData.ftl_text_width(62, FtlData.tr_id("advanced_off_button")) + 6,
+		FtlData.ftl_text_width(62, FtlData.tr_id("advanced_on_button")) + 6])
+	check("AE box right edge 1242", g.x + g.total, 1242)
+	check("ENABLED 9 px left of its slice", g.on.position.x, g.x + 24 + g.offw - 18 + 43 - 9)
+	# ShipBuilder::OnLoop walking man path.
+	check("walking man: straight down at x 1245", HangarView.walk_step(Vector2(1245, 136), 1.0), Vector2(1245, 137))
+	check("walking man: down-right past y 400", HangarView.walk_step(Vector2(1245, 400), 1.0), Vector2(1246, 401))
+	check("walking man: restart past y 460", HangarView.walk_step(Vector2(1300, 460), 1.0), Vector2(1274, 100))
+	check("walking man: down-left from the restart", HangarView.walk_step(Vector2(1260, 200), 1.0),
+		Vector2(1259, 201))
+	sc.queue_free()
+
+
 func _test_pause_menu() -> void:
 	print("in-game Esc menu (MenuScreen)")
 	var m := PauseMenuView.new()
 	add_child(m)
 	m.open(2, true, "PLAYER_SHIP_HARD_2")
+	var lay := m.layout()
+	check("MenuScreen::OnLanguageChange position / status (English)", [lay.pos, lay.status],
+		[PauseMenuView.POS, PauseMenuView.STATUS])
+	check("menu position (414,213), status (614,243)", [PauseMenuView.POS, PauseMenuView.STATUS],
+		[Vector2(414, 213), Vector2(614, 243)])
 	check("seven buttons", m.buttons.size(), 7)
 	check("labels", m.buttons.values().map(func(b): return b.label),
 		["CONTINUE", "MAIN MENU", "HANGAR", "RESTART", "OPTIONS", "CONTROLS", "SAVE+QUIT"])

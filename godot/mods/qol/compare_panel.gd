@@ -1,0 +1,302 @@
+extends Control
+## QoL "Weapon compare" panel (logic and state: weapon_compare.gd). A child of its host window — the StoreView or the
+## ship screen's EquipmentView, both drawn in 1280×720 frame coordinates — placed on OUTER, right of the window below
+## the info box and clear of the window's ACCEPT / CLOSE buttons (same place on PC and touch). Its static part (frame,
+## COMPARE title, the two card slots) is drawn by the host's draw hook (`draw_base`, under the info box); this node
+## draws on top only what follows the pointer (a dragged card) and the hover / hold tooltip, and takes the input in
+## its rect: "x" / right click = clear, drag a card out = clear (onto the other slot = swap). Hit-tests are in this
+## node's local coordinates (host coordinates − position).
+
+const NODE_NAME := "QolCompare"
+const OUTER := Rect2(938, 522, 131, 198)  # host coordinates; the WindowFrame's inner rect is OUTER.grow(-7)
+const CARD := Vector2(109, 76)  # EquipmentView.ITEM_BOX
+const SLOTS := [Rect2(949, 553, 109, 76), Rect2(949, 631, 109, 76)]  # host coordinates
+const TITLE_AT := Vector2(1003, 533)  # centre of the title line (font 62)
+const X_BOX := Rect2(91, 4, 14, 14)  # the clear button, relative to a card
+const X_GROW_TOUCH := 7.0
+const DRAG := 9.0
+const OUTSIDE := -2  # drop_slot: not over the panel (-1 = over the panel, not on a card)
+const COL_TITLE := Color8(235, 245, 229)  # COLOR_BUTTON_ON
+const COL_HOT := Color8(255, 230, 94)
+const OVERLAY_ALPHA := 0.5  # EquipmentView drag overlay
+
+var cmp: Object  # weapon_compare.gd
+var host: Control
+var _press := -1  # pressed slot
+var _press_x := false
+var _press_at := Vector2.ZERO
+var _grab := Vector2.ZERO
+var _dragging := false
+var _at := Vector2.ZERO
+## Tests: what the last _draw showed: "table", "info" or "" and the dragged card ({kind, name} or {}).
+var drawn_tip := ""
+var drawn_drag := {}
+
+
+func setup(c: Object, h: Control) -> void:
+	cmp = c
+	host = h
+	name = NODE_NAME
+	position = OUTER.position
+	size = OUTER.size
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visible = false
+
+
+func run() -> RunState:
+	return host.get("run")
+
+
+func _touch() -> bool:
+	var p: InputProfile = host.get("profile")
+	return p != null and p.is_touch()
+
+
+func _process(_d: float) -> void:
+	var on: bool = cmp.enabled() and host.is_visible_in_tree() and run() != null
+	visible = on
+	mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	if not on:
+		_reset_press()
+		if cmp.store_drag.get("view") == host:
+			cmp.store_drag = {}
+		return
+	if get_index() != host.get_child_count() - 1:
+		host.move_child(self, -1)  # above the store's SELL tab view: our rect gets its input first
+	queue_redraw()
+
+
+# ---------------------------------------------------------------- geometry (local)
+
+func slot_rect(i: int) -> Rect2:
+	var r: Rect2 = SLOTS[i]
+	return Rect2(r.position - position, r.size)
+
+
+func x_rect(i: int) -> Rect2:
+	var r := Rect2(slot_rect(i).position + X_BOX.position, X_BOX.size)
+	return r.grow(X_GROW_TOUCH if _touch() else 1.0)
+
+
+## Card under the local point `p` (-1 = none).
+func slot_at(p: Vector2) -> int:
+	for i in 2:
+		if slot_rect(i).has_point(p):
+			return i
+	return -1
+
+
+## Drop target of a global point: a card index, -1 (the panel's free area), OUTSIDE.
+func drop_slot_global(g: Vector2) -> int:
+	if not is_visible_in_tree():
+		return OUTSIDE
+	var p := get_global_transform().affine_inverse() * g
+	if not Rect2(Vector2.ZERO, size).has_point(p):
+		return OUTSIDE
+	return slot_at(p)
+
+
+# ---------------------------------------------------------------- input
+
+func _reset_press() -> void:
+	_press = -1
+	_press_x = false
+	_dragging = false
+
+
+func _gui_input(e: InputEvent) -> void:
+	accept_event()
+	var r := run()
+	if r == null:
+		return
+	var s: Array = cmp.slots_for(r)
+	if e is InputEventMouseMotion:
+		_at = e.position
+		if _press >= 0 and not _press_x and not _dragging and e.position.distance_to(_press_at) > DRAG:
+			_dragging = true
+		return
+	var mb := e as InputEventMouseButton
+	if mb == null:
+		return
+	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+		var k := slot_at(mb.position)
+		if k >= 0:
+			cmp.clear(r, k)
+		_reset_press()
+		return
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if mb.pressed:
+		_reset_press()
+		var i := slot_at(mb.position)
+		if i < 0 or (s[i] as Dictionary).is_empty():
+			return
+		_press = i
+		_press_at = mb.position
+		_at = mb.position
+		_press_x = x_rect(i).has_point(mb.position)
+		_grab = mb.position - slot_rect(i).position
+		return
+	var src := _press
+	var was_x := _press_x
+	var was_drag := _dragging
+	_reset_press()
+	if src < 0:
+		return
+	if was_x:
+		if x_rect(src).has_point(mb.position):
+			cmp.clear(r, src)
+		return
+	if not was_drag:
+		return
+	if not Rect2(Vector2.ZERO, size).has_point(mb.position):
+		cmp.clear(r, src)  # dragged out of the panel
+	elif slot_at(mb.position) == 1 - src:
+		cmp.swap(r)
+
+
+# ---------------------------------------------------------------- drawing
+
+## The static part, drawn by the host's draw hook on `ci` (= host, host coordinates): frame, title, the two slots
+## (EquipmentView box images; while a card is dragged: green overlay on both, glow on the target, red overlay on a
+## card of the other kind that the drop would replace), each card's "x".
+func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
+	var r := run()
+	if r == null:
+		return
+	var s: Array = cmp.slots_for(r)
+	WindowFrame.draw(ci, OUTER.grow(-WindowFrame.PAD))
+	FtlData.draw_ftl_text(ci, 62, cmp.qol.qt("qol_compare_title"), TITLE_AT, COL_TITLE, 1)
+	var dk := String(drag.get("kind", ""))
+	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
+		dk = String(s[_press].kind)  # our own card dragged to the other slot
+	var target := -1
+	if dk != "":
+		var lp := pointer - position
+		if Rect2(Vector2.ZERO, size).has_point(lp):
+			target = slot_at(lp)
+			if target < 0:
+				target = cmp.auto_slot(r)
+	for i in 2:
+		var at: Vector2 = (SLOTS[i] as Rect2).position
+		var it: Dictionary = s[i]
+		var empty := it.is_empty() or (_dragging and i == _press)
+		var kind := String(it.get("kind", "")) if not empty else dk
+		if kind == "":
+			var o: Dictionary = s[1 - i]
+			kind = String(o.get("kind", ""))
+		var ty := "weapons" if kind == "weapon" else ("drones" if kind == "drone" else "base")
+		var hot := (target == i) if dk != "" else (not empty and (SLOTS[i] as Rect2).has_point(pointer))
+		var st := ("off_selected" if hot else "off") if empty else ("selected" if hot else "on")
+		if ty == "base" and st == "on":
+			st = "off"
+		var img := "upgradeUI/Equipment/box_%s_%s.png" % [ty, st]
+		var ov := Color(1, 1, 1, 0)
+		if dk != "":
+			ov = Color(EquipmentView.COL_GREEN, OVERLAY_ALPHA)
+			if not empty and String(it.kind) != dk and target == 1 - i:
+				ov = Color(EquipmentView.COL_RED, OVERLAY_ALPHA)  # this card would be replaced
+		if empty:
+			ShipScreen.img(ci, img, at)
+			EquipmentView.item_label(ci, cmp.qol.qt("qol_compare_drop"), at, 0.55)
+			if ov.a > 0.0:
+				ShipScreen.img(ci, EquipmentView.OVERLAY_IMG, at, ov)
+			continue
+		EquipmentView.draw_card(ci, String(it.kind), String(it.name), at, img, ov)
+		if dk == "":
+			_draw_x(ci, Rect2(at + X_BOX.position, X_BOX.size), Rect2(at + X_BOX.position, X_BOX.size).grow(1.0)
+				.has_point(pointer) and not _touch())
+
+
+func _draw_x(ci: CanvasItem, r: Rect2, hot: bool) -> void:
+	ci.draw_rect(r, Color8(25, 49, 51, 230))
+	ci.draw_rect(r, COL_HOT if hot else COL_TITLE, false, 1.0)
+	var c := COL_HOT if hot else COL_TITLE
+	var a := r.grow(-4)
+	ci.draw_line(a.position, a.end, c, 2.0)
+	ci.draw_line(Vector2(a.end.x, a.position.y), Vector2(a.position.x, a.end.y), c, 2.0)
+
+
+## On top: the dragged card (ours or the store drag), else the tooltip of the hovered / held card.
+func _draw() -> void:
+	drawn_tip = ""
+	drawn_drag = {}
+	var r := run()
+	if r == null:
+		return
+	var s: Array = cmp.slots_for(r)
+	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
+		var it: Dictionary = s[_press]
+		_card_at_pointer(String(it.kind), String(it.name), _at - _grab)
+		return
+	var sd: Dictionary = cmp.store_drag
+	if sd.get("active", false) and sd.get("view") == host:
+		_card_at_pointer(String(sd.kind), String(sd.name), (sd.at as Vector2) - (sd.grab as Vector2) - position)
+		return
+	if not cmp.dragged_for(host).is_empty():
+		return
+	var i := slot_at(TooltipService.local_pointer(self))
+	if i < 0 or (s[i] as Dictionary).is_empty():
+		return
+	var loc: Vector2 = cmp.info_loc(host) - position
+	var o: Dictionary = s[1 - i]
+	if not o.is_empty() and String(o.kind) == String(s[i].kind):
+		draw_table(self, loc, s[0], s[1], r.engine.ae if r.engine != null else true)
+		drawn_tip = "table"
+		return
+	var it2: Dictionary = s[i]
+	var kind := String(it2.kind)
+	var has_sys := r.ship != null and r.ship.sys("weapons" if kind == "weapon" else "drones") != null
+	var owned := String(it2.get("from", {}).get("where", "")) == "ship"
+	var d := ItemInfoBox.content(kind, String(it2.name), has_sys, r.engine.ae if r.engine != null else true,
+		{"context": "store" if host is StoreView else "equipment", "owned": owned})
+	if not d.is_empty():
+		ItemInfoBox.draw(self, loc, d)
+		drawn_tip = "info"
+
+
+func _card_at_pointer(kind: String, nm: String, at: Vector2) -> void:
+	EquipmentView.draw_card(self, kind, nm, at, "upgradeUI/Equipment/box_%s_selected.png" %
+		("weapons" if kind == "weapon" else "drones"))
+	drawn_drag = {"kind": kind, "name": nm}
+
+
+## The comparison table in an info-box frame at `loc` (InfoBox location: frame at loc + (7, 74), 323 wide): title,
+## the two short names as column heads, one row per stat (label, then each item's value in its colour).
+func draw_table(ci: CanvasItem, loc: Vector2, a: Dictionary, b: Dictionary, ae: bool) -> void:
+	var rows: Array = cmp.compare_rows(a, b, ae)
+	var lh := FtlData.ftl_line_height(10)
+	var hl := FtlData.ftl_line_height(9)
+	var col_w := 84
+	var na := FtlData.blueprint_short(String(a.name), String(a.kind))
+	var nb := FtlData.blueprint_short(String(b.name), String(b.kind))
+	var head := maxi(FtlData.ftl_wrap(9, na, col_w).size(), FtlData.ftl_wrap(9, nb, col_w).size())
+	var title: String = cmp.qol.qt("qol_compare_weapons" if String(a.kind) == "weapon" else "qol_compare_drones")
+	var th := FtlData.ftl_line_height(16)
+	var n_lines := 0
+	for row in rows:  # long values (a drone's weapon) wrap in their column
+		n_lines += _row_lines(row, col_w)
+	var h := 6 + th + 4 + head * hl + 6 + n_lines * lh + 8
+	var fr := Rect2(loc + Vector2(7, 74), Vector2(ItemInfoBox.W, h))
+	WindowFrame.draw(ci, fr)
+	var x0 := fr.position.x + 11
+	var ca := x0 + 120 + col_w / 2.0
+	var cb := ca + col_w + 6
+	var y := fr.position.y + 6
+	FtlData.draw_ftl_text(ci, 16, title, Vector2(x0, y), Color.WHITE)
+	y += th + 4
+	FtlData.draw_ftl_text(ci, 9, na, Vector2(ca, y), COL_HOT, 1, col_w)
+	FtlData.draw_ftl_text(ci, 9, nb, Vector2(cb, y), COL_HOT, 1, col_w)
+	y += head * hl + 2
+	ci.draw_line(Vector2(x0, y), Vector2(fr.end.x - 11, y), Color(COL_TITLE, 0.5), 1.0)
+	y += 4
+	for row in rows:
+		FtlData.draw_ftl_text(ci, 10, String(row.label), Vector2(x0, y), COL_TITLE)
+		FtlData.draw_ftl_text(ci, 10, String(row.a), Vector2(ca, y), row.ca, 1, col_w)
+		FtlData.draw_ftl_text(ci, 10, String(row.b), Vector2(cb, y), row.cb, 1, col_w)
+		y += lh * _row_lines(row, col_w)
+
+
+static func _row_lines(row: Dictionary, col_w: int) -> int:
+	return maxi(1, maxi(FtlData.ftl_wrap(10, String(row.a), col_w).size(), FtlData.ftl_wrap(10, String(row.b),
+		col_w).size()))

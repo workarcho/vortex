@@ -1037,8 +1037,23 @@ func ftl_font_metrics(font_id: int) -> Array:
 	return [s, int(e[2]), int(e[3])]
 
 
-## Width in pixels of the widest line (easy_measureWidth / text_advance).
+## Width in pixels of the widest line as FTL measures it (easy_measureWidth / measurePrintLines →
+## font_text_width @ 00622490 = right − left of font_bitmap_get_text_bounds, i.e. without the last glyph's trailing
+## postkern: 1 px less than the advance for most text at 2×). Auto-width buttons, centred boxes etc. use this.
 func ftl_text_width(font_id: int, text: String) -> int:
+	var f := ftl_font(font_id)
+	if f == null:
+		return text.length() * 6
+	var s: float = ftl_font_metrics(font_id)[0]
+	var w := 0
+	for line in text.split("\n"):
+		var b := f.ink_bounds(line, s)
+		w = maxi(w, b.y - b.x)
+	return w
+
+
+## Pen advance of the widest line (font_bitmap_text_advance: the same accumulation, final pen rounded).
+func ftl_text_advance(font_id: int, text: String) -> int:
 	var f := ftl_font(font_id)
 	if f == null:
 		return text.length() * 6
@@ -1064,7 +1079,7 @@ func ftl_wrap(font_id: int, text: String, wrap: int) -> PackedStringArray:
 		var line := ""
 		for word in para.split(" "):
 			var cand := word if line == "" else line + " " + word
-			if line != "" and ftl_text_width(font_id, cand) > wrap:
+			if line != "" and ftl_text_advance(font_id, cand) > wrap:  # formatLines sums char advances
 				out.append(line)
 				line = word
 			else:
@@ -1095,8 +1110,12 @@ func draw_ftl_text(ci: CanvasItem, font_id: int, text: String, pos: Vector2, col
 		if align == FtlFont.Align.RIGHT:
 			x0 -= w
 		elif align == FtlFont.Align.CENTER:
+			# font_create_text: origin x − (left + right) · 0.5, not rounded; font_bitmap_render then rounds each
+			# glyph from that fractional pen (so a .5 centre rounds every glyph half away from zero).
 			var b := f.ink_bounds(line, s)
-			x0 -= FtlFont.rnd((b.x + b.y) / 2.0)
+			var ox := float(x0) - (b.x + b.y) / 2.0
+			x0 = floori(ox)
+			lay = f.layout_line(line, s, ox - x0)
 		for q in lay[0]:
 			var g: PackedInt32Array = q[0]
 			if g[2] == 0 or g[3] == 0:

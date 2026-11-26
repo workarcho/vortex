@@ -84,15 +84,17 @@ static func art_transform(mount: Dictionary, a: Dictionary, at: Vector2, slide: 
 
 ## Draws one weapon on `ci` (mount position `at` in ship coordinates; `slide_p` 0..1).
 ## `base`: extra transform applied first (weapons flying with a gib, rules/ship_destruction.md §3.3).
+## `force_visual`: ProjectileFactory::OnRender(forceVisual) in the hangar: SetChargedLevel(1.0) = the chargedFrame
+## (no charge glow), whatever the weapon's power.
 static func draw(ci: CanvasItem, w: WeaponState, mount: Dictionary, at: Vector2, slide_p: float,
-		weapons_crew_level: int, modulate := Color.WHITE, base := Transform2D.IDENTITY) -> void:
+		weapons_crew_level: int, modulate := Color.WHITE, base := Transform2D.IDENTITY, force_visual := false) -> void:
 	var a := w.anim
 	if a.get("sheet", {}).is_empty():
 		ci.draw_set_transform_matrix(base)
 		ci.draw_circle(at, 4, Color(1, 0.85, 0.3))
 		ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
-	var frame := frame_index(w, weapons_crew_level)
+	var frame := int(a.charged_frame) if force_visual else frame_index(w, weapons_crew_level)
 	var frames: Array = a.sheet.frames
 	var src: Rect2 = frames[clampi(frame, 0, frames.size() - 1)]
 	ci.draw_set_transform_matrix(base * art_transform(mount, a, at, slide_offset(mount, a, slide_p)))

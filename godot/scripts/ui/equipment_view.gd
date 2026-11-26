@@ -7,7 +7,8 @@ extends Control
 ## on the sell box = EQUIP_SELL, anywhere else = nothing. Touch extras [ours]: tap an item then tap a target box,
 ## and a SELL button for the selected item in store mode.
 ## Mod hooks (rules/hooks.md): `equipment_move` (a drop / tap-tap move), `equipment_box_draw` (where and how each box
-## is drawn), `equipment_draw_dragged` (the item following the pointer). With no filter the vanilla path is unchanged.
+## is drawn), `equipment_draw_dragged` (the item following the pointer), `equipment_drop` (a drag's drop, before the
+## sell box / move), `equipment_draw` (mod drawing under the info box). With no filter the vanilla path is unchanged.
 
 const P := ShipScreen.P
 const ITEM_BOX := Vector2(109, 76)
@@ -243,6 +244,10 @@ func release(p: Vector2) -> void:
 				return
 		_selected = src
 		return
+	# Hook `equipment_drop`: a mod may take a drag's drop first (true or cancel = nothing else happens).
+	var taken: Variant = Hooks.filter(&"equipment_drop", false, self, src, p)
+	if taken == true or Hooks.is_cancel(taken):
+		return
 	if store_mode and sell_rect().has_point(p):
 		_sell(src)
 		_selected = ShipInventory.NONE
@@ -346,6 +351,7 @@ func _draw() -> void:
 	if run.ship.sys("drones") == null:
 		FtlData.draw_ftl_text(self, 63, FtlData.tr_id("equipment_no_system"), P + Vector2(301, 203),
 			ShipScreen.COL_TEXT, 1)
+	Hooks.emit(&"equipment_draw", self, mouse)  # mods: under the info box and the dragged item
 	_draw_info(info_box)
 	if store_mode:
 		_draw_store_chrome(mouse)
@@ -496,6 +502,21 @@ func _draw_item(it: Dictionary, r: Rect2, alpha: float, label := true) -> void:
 				_label(FtlData.blueprint_short(String(it.name), "drone"), r, alpha)
 		"augment":
 			augment_label(self, title, r.position, alpha)
+
+
+## A weapon / drone card outside the inventory (mods, e.g. QoL "Weapon compare"): box image `img` (a `box_look`
+## path) with the item's icon and short label like `draw_box_at`, then `overlay` (alpha 0 = none).
+static func draw_card(ci: CanvasItem, kind: String, nm: String, at: Vector2, img: String,
+		overlay := Color(1, 1, 1, 0)) -> void:
+	ShipScreen.img(ci, img, at)
+	if kind == "weapon":
+		WeaponIcon.draw_weapon(ci, nm, at + WEAPON_ICON_AT)
+		item_label(ci, StoreView.short_name({"kind": "weapon", "name": nm}), at)
+	elif kind == "drone":
+		WeaponIcon.draw_drone(ci, nm, at + DRONE_ICON_AT)
+		item_label(ci, FtlData.blueprint_short(nm, "drone"), at)
+	if overlay.a > 0.0:
+		ShipScreen.img(ci, OVERLAY_IMG, at, overlay)
 
 
 func _label(text: String, r: Rect2, alpha: float) -> void:
