@@ -7,6 +7,7 @@ extends Control
 ##   textHeight = the message's wrapped height.
 ## - autoCenter (Open): position ((1280 − W) / 2, (720 − (90 − 22 + textHeight)) / 2).
 ## - Buttons at y = pos.y + textHeight + 28; yes at x = pos.x + W/2 − (yesW + 14 + noW)/2, no 14 px right of it.
+## `click` takes this node's local coordinates (a scaled touch window: callers convert with its transform).
 ## Used by the leave-crew window (`confirm_leave_crew`, min width 300). `answered(yes)` is emitted by `click`.
 
 signal answered(yes: bool)
@@ -19,18 +20,24 @@ var text_id := ""
 var min_width := 300
 var yes_id := "confirm_yes"
 var no_id := "confirm_no"
-var touch := false  # touch UI: centred in the visible canvas (HudLayout.frame_offset)
+## Touch UI: scaled and centred in the visible canvas on its own (WindowScale: the leave-crew window, the title's
+## new-game confirm). A confirm inside another window (Esc menu, profiles) keeps it false and follows its parent.
+var touch := false
 
 
 func _init(id := "", min_w := 300) -> void:
 	text_id = id
 	min_width = min_w
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	size = HudLayout.FRAME  # draws in frame coordinates; a 0 × 0 Control under a scaled parent is culled
 
 
 func _process(_d: float) -> void:
 	if visible:
-		position = HudLayout.frame_offset(self, touch)
+		if touch:
+			WindowScale.apply(self, touch_group())
+		else:
+			position = Vector2.ZERO
 		queue_redraw()
 
 
@@ -56,6 +63,11 @@ func text_height() -> int:
 ## Window top-left (frame coordinates, autoCenter).
 func window_pos() -> Vector2:
 	return Vector2(int((1280 - window_width()) / 2.0), int((720 - (90 - 22 + text_height())) / 2.0))
+
+
+## The drawn window (frame coordinates): frame rows + the button row.
+func touch_group() -> Rect2:
+	return Rect2(window_pos(), Vector2(window_width(), text_height() + 68))
 
 
 ## [yes rect, no rect] in this node's coordinates.

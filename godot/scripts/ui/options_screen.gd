@@ -311,6 +311,11 @@ func _process(_delta: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 
+## Touch window scale (WindowScale): the frame, its MOD OPTIONS tab and the DEFAULTS / CLOSE row under it.
+func touch_group() -> Rect2:
+	return FRAME.grow(WindowFrame.PAD).merge(Rect2(123, 70, 200, 42)).merge(Rect2(150, 612, 1050, 48))
+
+
 func _draw() -> void:
 	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.75))  # tint over whatever opened it
 	WindowFrame.draw(self, FRAME)

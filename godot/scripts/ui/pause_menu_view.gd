@@ -106,6 +106,15 @@ func layout() -> Dictionary:
 	return {"pos": pos, "status": status, "dw": dw, "aw": aw, "achw": 293 + extra, "extra": extra}
 
 
+## Touch window scale (WindowScale): the menu box, the status / achievement boxes and the message line.
+func touch_group() -> Rect2:
+	var lay := layout()
+	var pos: Vector2 = lay.pos
+	var st: Vector2 = lay.status
+	var r := Rect2(pos, Vector2(menu_width(), 295)).merge(Rect2(st, Vector2(int(lay.achw), 74 + 129)))
+	return r.merge(Rect2(r.position.x, 505, r.size.x, 35)) if message != "" else r
+
+
 static func menu_width() -> int:
 	var w := 162
 	for nm in NAMES:

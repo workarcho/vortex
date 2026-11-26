@@ -1,10 +1,14 @@
 class_name HudCalibrationPanel
 extends Control
 ## Ours (not FTL): the touch HUD calibration panel, shown over the calibration sandbox (main.gd `calibrating`,
-## Options window CALIBRATE HUD). Three slider rows, each with big − / + buttons and its value:
+## Options window CALIBRATE HUD). Four slider rows, each with big − / + buttons and its value:
 ##   Top               ship status, crew list, top buttons, PAUSE / CANCEL (main.gd TOUCH_TOPLEFT_SCALE)
 ##   Bottom            systems bar + reactor, subsystems, + / − power toggle (TOUCH_SYSBAR_SCALE)
 ##   Weapons & Drones  the weapons / drones column or boxes (TOUCH_WEAPON_SCALES / TOUCH_SPLIT_PANEL_SCALES)
+##   Windows           the menu windows' target scale (WindowScale: events, store, ship screen, maps, options ...;
+##                     still clamped to what fits each window). AUTO shows WindowScale.AUTO_TARGET. The sandbox has no
+##                     window open, so a change of it (finger lifted) shows a sample window (a ConfirmWindow over the
+##                     panel, scaled and centred like the real ones) for SAMPLE_SECS; the next press hides it.
 ## A slider moved sets that group (main.hud_calibration_live) and the HUD is laid out again at once; a group never
 ## moved shows the automatic scale with a dim "AUTO". SAVE stores the set groups for this canvas's form factor
 ## (GameOptions.set_hud_scales: phone / fold_cover / fold_inner) and leaves; RESET removes the saved values of this
@@ -19,9 +23,10 @@ extends Control
 
 signal finished(saved: bool)
 
-const GROUPS := ["top", "bottom", "weapons"]
+const GROUPS := ["top", "bottom", "weapons", "windows"]
 const LABELS := {"top": "Top", "bottom": "Bottom", "weapons": "Weapons &
-Drones"}
+Drones", "windows": "Windows"}
+const SAMPLE_SECS := 2.5  # the Windows preview stays this long after the last change
 const SCALE := 2.0  # canvas px per FTL px (phone canvas ≈ 1.5 screen px each: a 32 px button ≈ 64 canvas px)
 const EDGE := 8.0  # canvas px kept between the panel and the canvas edges
 const GLOW := 14.0  # room left around the band for the options frame glow (10 px) [FTL px, as below]
@@ -44,6 +49,9 @@ var live := {}  # groups set in this session ({group: scale}); main.hud_calibrat
 var collapsed := false
 var placed := false  # first placement done (the canvas size is known)
 var note_shown := false
+var sample: ConfirmWindow  # Windows preview (on its own layer under the panel)
+var _sample_t := 0.0
+var _sample_dim: ColorRect
 ## Layout in FTL px (local coordinates), rebuilt by _layout(): the panel rect, the title strip and the hit items
 ## {name: Rect2}: "toggle", "save", "reset", "back", "minus:G", "plus:G", "slider:G" (G = group).
 var panel_rect := Rect2()
@@ -60,7 +68,9 @@ func setup(m: Node) -> void:
 	form_factor = main.hud_form_factor()
 	live = GameOptions.hud_scales(form_factor)
 	main.hud_calibration_live = live
+	WindowScale.live = live
 	main.relayout_touch_hud()
+	_build_sample()
 	_layout()  # the form factor's name sizes the title strip
 	# Screenshots / checks: --calibrate-set=top:1.5,bottom:0.9,weapons:1 moves those sliders; --calibrate-collapsed.
 	for arg in OS.get_cmdline_user_args():
@@ -70,6 +80,31 @@ func setup(m: Node) -> void:
 					set_group(kv.get_slice(":", 0), kv.get_slice(":", 1).to_float())
 		elif arg == "--calibrate-collapsed":
 			set_collapsed.call_deferred(true)
+
+
+## The Windows preview: a confirm window (touch: scaled and centred by WindowScale with the live value), hidden. It
+## takes no input (a press anywhere goes to the panel / HUD as usual and hides it).
+func _build_sample() -> void:
+	var lay := CanvasLayer.new()
+	lay.layer = 21  # over the panel (main.gd _build_calibration: 20): shown only after a change, until the next press
+	main.add_child(lay)
+	_sample_dim = ColorRect.new()  # the windows' usual tint behind them (the confirm art is translucent)
+	_sample_dim.color = Color(0, 0, 0, 0.6)
+	_sample_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sample_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sample_dim.visible = false
+	lay.add_child(_sample_dim)
+	sample = ConfirmWindow.new("calibrate_windows_sample", 300)
+	sample.yes_id = "button_confirm"
+	sample.no_id = "button_cancel"
+	sample.touch = true
+	sample.visible = false
+	lay.add_child(sample)
+
+
+## Windows preview shown now (the Windows value changed less than SAMPLE_SECS ago, no press since).
+func sample_shown() -> bool:
+	return sample != null and sample.visible
 
 
 func _ready() -> void:
@@ -168,6 +203,7 @@ func _slider_value(group: String, x: float) -> float:
 ## Pointer down at local `p`: a slider jumps there and drags, a button is held (fires on release over it), the
 ## title strip starts a panel drag.
 func press(p: Vector2) -> void:
+	_sample_t = 0.0  # a press hides the Windows preview; a slider change shows it again when the finger lifts
 	_pressed = item_at(p)
 	hover = _pressed
 	if _pressed.begins_with("slider:"):
@@ -237,6 +273,9 @@ func _gui_input(e: InputEvent) -> void:
 func set_group(group: String, v: float) -> void:
 	live[group] = GameOptions.clamp_hud_scale(v)
 	main.hud_calibration_live = live
+	WindowScale.live = live
+	if group == WindowScale.GROUP:
+		_sample_t = SAMPLE_SECS
 	main.relayout_touch_hud()
 	queue_redraw()
 
@@ -248,6 +287,8 @@ func nudge(group: String, dir: int) -> void:
 
 ## The scale shown for `group`: the live value, else the automatic scale in use.
 func value(group: String) -> float:
+	if group == WindowScale.GROUP:
+		return live.get(group, WindowScale.AUTO_TARGET)
 	return live.get(group, main.touch_group_scales()[group])
 
 
@@ -267,6 +308,7 @@ func reset() -> void:
 	GameOptions.set_hud_scales(form_factor, {})
 	live.clear()
 	main.hud_calibration_live = live
+	WindowScale.live = live
 	main.relayout_touch_hud()
 	queue_redraw()
 
@@ -283,14 +325,20 @@ func set_collapsed(on: bool) -> void:
 	_clamp_on_canvas()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if main == null:
 		return
+	_sample_t = maxf(_sample_t - delta, 0.0)
+	if sample != null:
+		sample.visible = _sample_t > 0.0 and _pressed == "" and Input.get_mouse_button_mask() == 0
+		_sample_dim.visible = sample.visible
+		_sample_dim.size = get_viewport().get_visible_rect().size
 	var ff: String = main.hud_form_factor()
 	if ff != form_factor:  # folded / unfolded while calibrating: that form factor's own saved values
 		form_factor = ff
 		live = GameOptions.hud_scales(ff)
 		main.hud_calibration_live = live
+		WindowScale.live = live
 		main.relayout_touch_hud()
 		_layout()  # its name in the title strip
 	if main._cli_hud_scale_set() != note_shown:

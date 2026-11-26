@@ -11,7 +11,9 @@ extends Control
 ## Touch only [ours] (rules/starmap.md "Implementation notes"): no beacon tooltip at the finger (it would sit under
 ## it); the same text is shown in a fixed info panel (FtlTooltip box look) right of the map, stacked on the JUMP
 ## button (TouchCombatButtons look: FTL_base.png + JUMP text rect, ×JUMP_SCALE) whose bottom lines up with the
-## CANCEL plate. The panel shows the selected (last tapped) beacon, or the beacon under a held finger until it lifts.
+## CANCEL plate (on tall canvases, `touch_below`: JUMP under the CANCEL plate, the panel left of it). The panel shows
+## the selected (last tapped) beacon, or the beacon under a held finger until it lifts. The window is scaled and its
+## map frame centred on the canvas by WindowScale (touch_group / touch_anchor_x).
 
 const WIN := Rect2(340, 83, 752, 534)  # map frame (zone_N.png 752×534) at CommandGui::LinkMap's (340, 83)
 const PICK_PC := 10.0  # px (squared < 100)
@@ -180,24 +182,43 @@ func beacon_at(p: Vector2) -> int:
 	return best
 
 
-## Touch JUMP base rect: right of the map frame, bottom on the CANCEL plate's bottom (button_cancel_base.png).
+## Bottom of the CANCEL plate (main_menus/button_cancel_base.png at CLOSE_RECT − (24, 8)): the map's lowest art.
+static func close_bottom() -> float:
+	var cb := FtlData.texture("img/main_menus/button_cancel_base.png")
+	return CLOSE_RECT.position.y - 8 + (float(cb.get_height()) if cb else CLOSE_RECT.size.y + 16)
+
+
+## Touch JUMP base rect: right of the map frame, bottom on the CANCEL plate's bottom (button_cancel_base.png);
+## `touch_below` (tall canvases): under the CANCEL plate, right edge on the frame's.
 func _jump_rect() -> Rect2:
 	var sz := TouchCombatButtons.BASE_SIZE * JUMP_SCALE
-	var cb := FtlData.texture("img/main_menus/button_cancel_base.png")
-	var bottom: float = CLOSE_RECT.position.y - 8 + (float(cb.get_height()) if cb else CLOSE_RECT.size.y + 16)
-	return Rect2(Vector2(WIN.end.x + TOUCH_GAP, bottom - sz.y).round(), sz.round())
+	if touch_below:
+		return Rect2(Vector2(WIN.end.x - sz.x, close_bottom() + TOUCH_GAP).round(), sz.round())
+	return Rect2(Vector2(WIN.end.x + TOUCH_GAP, close_bottom() - sz.y).round(), sz.round())
 
 
-## Touch UI [ours] (main.gd `_touch_center_windows`): horizontal canvas shift, on top of the 1280 frame's centring,
-## that centres the map's visible group in a canvas `canvas_w` wide: the map frame (WIN) on the left, JUMP + the
-## beacon info panel at its full wrap width (TooltipService.WRAP, see _info_wrap) on the right. Centring the frame
-## alone leaves the map right of centre and the info panel squeezed against the canvas edge (narrow wrap). Never
-## pushes the frame past the canvas's left edge.
-static func touch_center_dx(canvas_w: float) -> float:
+## Touch UI [ours]: the JUMP / info column goes under the map instead of right of it (main.gd sets it on tall
+## canvases, the open Fold: a right column would keep the centred map at ×1 there).
+var touch_below := false
+const INFO_RESERVE := 150.0  # touch_below: room kept under the map for the info panel (window scale fit) [ours]
+
+
+## Touch UI [ours] (main.gd `_touch_center_windows`, WindowScale): the map's visible group in frame coordinates: the
+## map frame down to the CANCEL plate, plus JUMP and the beacon info panel at its full wrap width
+## (TooltipService.WRAP, see _info_wrap) right of it, or under it with `touch_below`. The map frame itself is centred
+## (touch_anchor_x), so the group is fitted symmetric about it: the info panel keeps its full width on the right.
+func touch_group() -> Rect2:
+	var g := Rect2(WIN.position, Vector2(WIN.size.x, close_bottom() - WIN.position.y))
+	if touch_below:
+		return g.merge(Rect2(WIN.position.x, close_bottom(), WIN.size.x, TOUCH_GAP + maxf(INFO_RESERVE,
+			_jump_rect().size.y)))
 	var right := WIN.end.x + TOUCH_GAP + TOUCH_GAP + FtlTooltip.PAD.x + TooltipService.WRAP
-	var left := maxf(0.0, floorf((canvas_w - (right - WIN.position.x)) / 2.0))
-	var frame_x := floorf(maxf(canvas_w - HudLayout.FRAME.x, 0.0) / 2.0)
-	return left - (frame_x + WIN.position.x)
+	return g.merge(Rect2(WIN.end.x, WIN.position.y, right - WIN.end.x, 1))
+
+
+## The x centred on the canvas (touch): the map frame's centre.
+func touch_anchor_x() -> float:
+	return WIN.get_center().x
 
 
 ## Touch: the beacon the info panel describes (finger-held beacon, else the selected / last tapped one); -1 = none
@@ -217,14 +238,18 @@ func info_text(id: int) -> String:
 	return "" if Hooks.is_cancel(ft) else String(ft)
 
 
-## Info panel wrap width: what fits between the JUMP column's x and the visible canvas' right edge (≤ 275).
+## Info panel wrap width: what fits between the JUMP column's x and the visible canvas' right edge (≤ 275); the full
+## width under the map (touch_below).
 func _info_wrap() -> int:
+	if touch_below:
+		return TooltipService.WRAP
 	var right := HudLayout.cover_rect(self, true).end.x if is_inside_tree() else HudLayout.FRAME.x
 	var avail := int(right - _jump_rect().position.x - TOUCH_GAP) - int(FtlTooltip.PAD.x)
 	return clampi(avail, INFO_WRAP_MIN, TooltipService.WRAP)
 
 
-## Info panel rect (touch): FtlTooltip box at least as wide as JUMP, left on JUMP's x, bottom TOUCH_GAP above it.
+## Info panel rect (touch): FtlTooltip box at least as wide as JUMP, left on JUMP's x, bottom TOUCH_GAP above it;
+## `touch_below`: left of JUMP, top on its top.
 func info_rect() -> Rect2:
 	var body := info_text(info_beacon())
 	if body == "":
@@ -232,6 +257,8 @@ func info_rect() -> Rect2:
 	var sz := FtlTooltip.box_size("", body, _info_wrap())
 	var jr := _jump_rect()
 	sz.x = maxf(sz.x, jr.size.x)
+	if touch_below:
+		return Rect2(Vector2(jr.position.x - TOUCH_GAP - sz.x, jr.position.y), sz)
 	return Rect2(Vector2(jr.position.x, jr.position.y - TOUCH_GAP - sz.y), sz)
 
 

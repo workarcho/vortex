@@ -634,7 +634,8 @@ func _tall_canvas() -> void:
 	check("tall: layout height = canvas height", main._touch_height(), 1100.0)
 	check("tall: systems bar on the canvas bottom", main.systems_bar.position, Vector2(0, 380))
 	var want := Vector2(0, 190)
-	check("Esc menu centred (canvas)", main.pause_menu.get_global_transform_with_canvas().origin, want)
+	check("Esc menu (scaled, WindowScale) centred on the canvas", _group_centre(main.pause_menu),
+		Vector2(640, 550))
 	main.end_box.open(EndBox.Mode.VICTORY, "")
 	check("end box centred (canvas)", main.end_box.get_global_transform_with_canvas().origin, want)
 	main.end_box.visible = false
@@ -658,8 +659,14 @@ func _tall_canvas() -> void:
 	for i in 4:
 		await get_tree().process_frame
 	check("back to 1600 × 720: no band", layer.offset, Vector2.ZERO)
-	check("Esc menu back at the canvas origin", main.pause_menu.get_global_transform_with_canvas().origin,
-		Vector2(160, 0))
+	check("Esc menu back centred on the 1600 × 720 canvas", _group_centre(main.pause_menu), Vector2(800, 360))
+
+
+## Canvas centre of a scaled window's touch group, rounded (WindowScale centres it, whatever the layer offsets).
+func _group_centre(w: Control) -> Vector2:
+	var g: Rect2 = w.touch_group()
+	var xf := w.get_global_transform_with_canvas()
+	return (xf * g.get_center()).round()
 
 
 ## The PC profile keeps its identity transforms (crew list, HUD) and PC hit rects.

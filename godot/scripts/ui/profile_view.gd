@@ -54,6 +54,12 @@ func refresh() -> void:
 	queue_redraw()
 
 
+## Touch window scale (WindowScale, title.gd): the open profile window (options frame: title strip + glow) or
+## Rect2() while closed (the corner button stays ×1).
+func touch_group() -> Rect2:
+	return PANEL.grow_individual(14, 38, 14, 14) if opened else Rect2()
+
+
 func row_rect(i: int) -> Rect2:
 	return Rect2(PANEL.position.x + 12, PANEL.position.y + 12 + i * ROW_H, PANEL.size.x - 24, ROW_BOX_H)
 

@@ -62,6 +62,20 @@ func _process(_d: float) -> void:
 			views[i].queue_redraw()
 
 
+## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the window from its tab buttons to the
+## ACCEPT plate and the info box column right of it (item info boxes start at P + (600, −25); the QoL compare panel
+## sits there too), plus the equipment drop boxes left of it while shown. The same for every tab (no jump on a tab
+## switch, except while an over-capacity box shows).
+static func touch_base_group() -> Rect2:
+	return Rect2(P + Vector2(0, -25), Vector2(600 + 2 * WindowFrame.PAD + ItemInfoBox.W, 545))
+
+
+func touch_group() -> Rect2:
+	var g := touch_base_group()
+	var extra := equip_view.touch_extra() if equip_view != null and run != null else Rect2()
+	return g.merge(extra) if extra.size != Vector2.ZERO else g
+
+
 func send(type: String, extra := {}) -> bool:
 	return run.apply(ShipManagement.make(type, extra))
 

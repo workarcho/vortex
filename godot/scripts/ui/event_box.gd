@@ -31,6 +31,7 @@ var _hover := -1
 var _pressed := -1
 var _shown_key := ""
 var hold := false  # main.gd: hidden while the jump-out animation plays (the new location is not built yet)
+var frame_rect := Rect2(ORIGIN + BOX_OFS, Vector2(W, MIN_H))  # the WindowFrame inner rect of the last _draw
 
 
 func setup(r: RunState, p: InputProfile) -> void:
@@ -90,6 +91,11 @@ func _gui_input(event: InputEvent) -> void:
 		profile.message_continue()
 	else:
 		profile.choice_click(i)
+
+
+## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the drawn box, frame art included.
+func touch_group() -> Rect2:
+	return frame_rect.grow(WindowFrame.PAD)
 
 
 ## Keys 1â€“9: apply choice n (message boxes: any of them continues). Returns true if handled.
@@ -175,6 +181,7 @@ func _draw() -> void:
 		content += reward_lines.size() * LINE + 10
 	h = maxi(h, int(content))
 	var r := Rect2(ORIGIN + Vector2(bx, BOX_OFS.y), Vector2(w, h))
+	frame_rect = r
 	WindowFrame.draw(self, r)
 	var tx := ORIGIN.x + TEXT_OFS.x
 	var y := ORIGIN.y + TEXT_OFS.y

@@ -172,6 +172,31 @@ func _build() -> void:
 	if touch:
 		get_viewport().size_changed.connect(_center_frame)
 		_center_frame()
+		RenderingServer.frame_pre_draw.connect(_place_windows)
+
+
+func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_place_windows):
+		RenderingServer.frame_pre_draw.disconnect(_place_windows)
+	TooltipService.window_scale = 1.0
+
+
+## Touch UI: the profile window and the options windows are scaled up and centred (WindowScale; rules in
+## scripts/ui/window_scale.gd), just before every frame is drawn (their groups follow what they show). Closed /
+## unscaled windows go back to the centred ×1 frame. The tooltip box follows the scale of the top window.
+func _place_windows() -> void:
+	if not is_inside_tree() or hud_root == null:
+		return
+	var top_k := 1.0
+	for w: Control in [profile_view, vanilla_options, options]:
+		if w == null or not is_instance_valid(w) or not w.is_inside_tree():
+			continue
+		var g: Rect2 = w.touch_group() if w.visible else Rect2()
+		if g.size == Vector2.ZERO:
+			WindowScale.reset(w, hud_root.position if w == options else Vector2.ZERO)
+		else:
+			top_k = WindowScale.apply(w, g)
+	TooltipService.window_scale = top_k
 
 
 ## MainMenu save confirm (ConfirmWindow, text `confirm_new_game`, buttons CONFIRM / CANCEL): every click goes to it;
@@ -190,13 +215,14 @@ func _build_confirm() -> void:
 	confirm = ConfirmWindow.new("confirm_new_game", 300)
 	confirm.yes_id = "button_confirm"
 	confirm.no_id = "button_cancel"
+	confirm.touch = touch  # touch UI: scaled / centred on its own (WindowScale)
 	confirm_layer.add_child(confirm)
 	confirm.answered.connect(func(yes: bool):
 		confirm_layer.visible = false
 		title.apply(TitleState.make(TitleState.NEW_GAME_CONFIRM, 1 if yes else 0)))
 	confirm_layer.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			confirm.click(e.position))
+			confirm.click(confirm.get_transform().affine_inverse() * e.position))
 
 
 ## Touch UI: every screen keeps its 1280×720 layout, centred in the visible canvas (HudLayout.frame_offset; the
@@ -277,6 +303,8 @@ func _process(delta: float) -> void:
 		credits.step(delta)
 		if credits.done():
 			credits.skip()
+	if touch:
+		_place_windows()  # also before drawing (frame_pre_draw), when the windows' own state is final
 	if title.pending != "":
 		var p := title.pending
 		title.pending = ""

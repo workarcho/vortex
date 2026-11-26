@@ -21,6 +21,9 @@ extends CanvasLayer
 ##   motion at the press point (the finger lands); a release is followed by an off-screen motion (the finger
 ##   lifts), also handed to every script `_gui_input` so views drop their motion-tracked hover.
 ## - Touch combat (TouchGestures): only the first finger counts; extra fingers never move the pointer.
+## - Touch window scale (WindowScale): while a scaled menu window is open its owner (main.gd / title.gd) sets
+##   `window_scale` to its scale and the box is drawn that much bigger (placed from the finger / cursor the same way,
+##   kept on the visible canvas), so a window's tooltips match its text. 1 = as before (PC: always).
 
 const DELAY := 0.15  # s of stationary cursor (MouseControl::OnRender: tooltipTimer > 0.15)
 const CURSOR_OFFSET := Vector2(0, 22)
@@ -56,6 +59,7 @@ var touch := false  # touch profile
 var manual := false  # tests drive begin_frame / resolve themselves
 var cursor_hidden := false
 var shown := {}  # last resolved box: {text, title, rect: Rect2, kind} or {} (tests / debug)
+var window_scale := 1.0  # touch: scale of the open menu window (box drawn × it; WindowScale)
 
 var _last_pointer := Vector2(-1e9, -1e9)
 var _touch_down := false
@@ -252,21 +256,22 @@ func resolve() -> Dictionary:
 		return shown
 	var body := String(ft)
 	var w := wrap_width(width, title != "")
-	var sz := FtlTooltip.box_size(title, body, w)
+	var k := window_scale if window_scale > 0.0 else 1.0
+	var sz := FtlTooltip.box_size(title, body, w) * k
 	var c := pointer() if debug_pointer != null or not manual else _last_pointer
 	var p := anchor
 	if p.x < 0 and p.y < 0:
-		p = c + CURSOR_OFFSET
+		p = c + CURSOR_OFFSET * k
 		if touch and debug_pointer == null:
 			p = Vector2(c.x - sz.x / 2.0, c.y - sz.y - TOUCH_ABOVE)
-	var pos := place(p, c, sz, aim_shift)
+	var pos := place(p, c, sz, aim_shift) if k == 1.0 else p
 	if touch:
 		var vis := get_viewport().get_visible_rect().size if is_inside_tree() else HudLayout.FRAME
 		var vis_w := maxf(1280.0, vis.x)
 		var vis_h := maxf(720.0, vis.y)
 		pos.x = clampf(pos.x, 0, vis_w - sz.x)  # the touch canvas may be wider / taller than the 1280×720 frame
 		pos.y = clampf(pos.y, 0, vis_h - sz.y)
-	shown = {"text": body, "title": title, "rect": Rect2(pos.round(), sz), "kind": kind, "width": w}
+	shown = {"text": body, "title": title, "rect": Rect2(pos.round(), sz), "kind": kind, "width": w, "scale": k}
 	return shown
 
 
@@ -274,4 +279,12 @@ func _on_draw() -> void:
 	var d := resolve()
 	if d.is_empty():
 		return
-	FtlTooltip.draw_box(_canvas, (d.rect as Rect2).position, String(d.title), String(d.text), int(d.width))
+	var k := float(d.get("scale", 1.0))
+	if k == 1.0:
+		_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
+		FtlTooltip.draw_box(_canvas, (d.rect as Rect2).position, String(d.title), String(d.text), int(d.width))
+		return
+	_canvas.texture_filter = WindowScale.filter_for(k, WindowScale.screen_scale(_canvas))
+	_canvas.draw_set_transform((d.rect as Rect2).position, 0.0, Vector2(k, k))
+	FtlTooltip.draw_box(_canvas, Vector2.ZERO, String(d.title), String(d.text), int(d.width))
+	_canvas.draw_set_transform(Vector2.ZERO)

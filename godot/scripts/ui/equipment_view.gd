@@ -142,6 +142,23 @@ func over_drop_rect(aug: bool) -> Rect2:
 	return Rect2(Vector2(P.x + DROP_AT.x, y), Vector2(272, _over_height(aug)))
 
 
+## Touch window scale (ShipScreen / StoreView.touch_group): the drop boxes left of the window that are shown now (the
+## sell box in store mode, the over-capacity boxes while active); Rect2() = none.
+func touch_extra() -> Rect2:
+	var r := Rect2()
+	var parts: Array = []
+	if store_mode:
+		parts.append(sell_rect())
+	if run != null and inv() != null:
+		if inv().over_active:
+			parts.append(over_drop_rect(false))
+		if inv().over_aug_active:
+			parts.append(over_drop_rect(true))
+	for p in parts:
+		r = p if r.size == Vector2.ZERO else r.merge(p)
+	return r
+
+
 func _over_title(aug: bool) -> String:
 	return FtlData.tr_id("overcapacity_%s_title" % ("aug" if aug else "item"))
 

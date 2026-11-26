@@ -86,6 +86,14 @@ func _process(d: float) -> void:
 	queue_redraw()
 
 
+## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the GAME OVER / VICTORY box; Rect2() while the
+## stats screen or the credits fill the frame (those stay ×1, centred).
+func touch_group() -> Rect2:
+	if layout.is_empty() or showing_credits() or (stats_view != null and stats_view.visible):
+		return Rect2()
+	return Rect2(float(layout.x), float(layout.y), int(layout.width), TOP_H + BOTTOM_H).grow(WindowFrame.PAD)
+
+
 func button_at(p: Vector2) -> String:
 	if layout.is_empty():
 		return ""

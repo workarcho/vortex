@@ -42,6 +42,7 @@ func _run() -> void:
 	await _cards()
 	await _fleet()
 	await _compare()
+	await _compare_scaled()
 	_enemy_weapons()
 	_insta_heal()
 	Settings.reset_user()
@@ -984,6 +985,50 @@ func _ship_tip(s: ShipState, p: Vector2, view: ShipView) -> Array:
 	TooltipService.begin_frame(0.0, Vector2(-100, -100))
 	Hooks.emit(&"ship_tooltip", s, p, view)
 	return [TooltipService.title, TooltipService.text, TooltipService.kind]
+
+## Touch window scale (WindowScale): the store drawn ×1.4 and moved; a real drag pushed through the viewport at the
+## SCALED canvas positions still drops the store card on the compare slot (drop_slot_global, store_item: local /
+## global transforms only), and a tap at a scaled box selects it (touch).
+func _compare_scaled() -> void:
+	print("Weapon compare in a scaled store (touch window scale)")
+	var cmp: Object = qol.compare
+	var was := get_tree().root.size
+	get_tree().root.size = Vector2i(1600, 720)
+	group("qol_compare", true)
+	var k := _cmp_store(true)
+	var r: RunState = k[0]
+	var sv: StoreView = k[1]
+	var pn: Control = k[2]
+	cmp.slots = [{}, {}]
+	sv.scale = Vector2(1.4, 1.4)
+	sv.position = Vector2(-240, -40)
+	await _frames()
+	var to := func(local: Vector2) -> Vector2: return sv.get_global_transform_with_canvas() * local
+	var push := func(e: InputEventMouse, at: Vector2) -> void:
+		e.position = at
+		e.global_position = at
+		get_viewport().push_input(e, true)
+	var a: Vector2 = to.call(_store_box(sv, 1))
+	var b: Vector2 = to.call(_slot_at(pn, 0))
+	var scrap := r.ship.scrap
+	push.call(_mm(a), a)
+	push.call(_mb(a, true), a)
+	for i in range(1, 6):
+		push.call(_mm(a.lerp(b, i / 5.0)), a.lerp(b, i / 5.0))
+	push.call(_mb(b, false), b)
+	await _frames()
+	check("scaled store: drag onto the compare slot recorded, nothing bought", [cmp.names(r)[0], r.ship.scrap],
+		["LASER_HEAVY_1", scrap])
+	var c: Vector2 = to.call(_store_box(sv, 3))
+	push.call(_mm(c), c)
+	push.call(_mb(c, true), c)
+	push.call(_mb(c, false), c)
+	await _frames()
+	check("scaled store: a tap on a box selects it (touch)", r.store_selected, 3)
+	group("qol_compare", false)
+	sv.queue_free()
+	get_tree().root.size = was
+
 
 
 func _enemy_weapons() -> void:

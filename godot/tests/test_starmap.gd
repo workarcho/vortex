@@ -104,15 +104,25 @@ func _run() -> void:
 
 	_rendering_rules(a)
 
-	# Touch: the map frame + JUMP / info panel group centred in the canvas, the info panel at its full wrap.
+	# Touch (WindowScale): the map frame centred on the canvas, scaled as far as the frame + JUMP / info column fit
+	# mirrored about it; the info panel at its full wrap on the canvas; a 1280-wide canvas (×1, the mirrored group
+	# does not fit) shifts the group just back onto the canvas.
+	var v := StarMapView.new()
 	for w: float in [1280.0, 1599.0, 1766.0]:
-		var fx := floorf(maxf(w - HudLayout.FRAME.x, 0.0) / 2.0) + StarMapView.touch_center_dx(w)
-		var left := fx + StarMapView.WIN.position.x
-		var room := w - (fx + StarMapView.WIN.end.x + 2 * StarMapView.TOUCH_GAP) - FtlTooltip.PAD.x
-		check("touch map at w %d: on the canvas, info panel full wrap, centred" % w, [left >= 0.0,
-			room >= TooltipService.WRAP, absf(left - (w - left - (StarMapView.WIN.size.x + 2 * StarMapView.TOUCH_GAP
-			+ FtlTooltip.PAD.x + TooltipService.WRAP))) <= 1.0], [true, true, true])
-
+		var vis := Vector2(w, 720)
+		var g := v.touch_group()
+		var ax := v.touch_anchor_x()
+		var k := WindowScale.scale_for(g, vis, 0.0, 1.0, ax)
+		var o := (vis - WindowScale.centred_group(g, ax).size * k) / 2.0 - WindowScale.centred_group(g, ax).position * k
+		var right := o.x + g.end.x * k
+		if right > w:
+			o.x -= ceilf(right - w)
+		var left := o.x + StarMapView.WIN.position.x * k
+		var room := (w - o.x) / k - (StarMapView.WIN.end.x + 2 * StarMapView.TOUCH_GAP) - FtlTooltip.PAD.x
+		var centred := absf(o.x + ax * k - w / 2.0) <= 1.0
+		check("touch map at w %d: ×%.2f on the canvas, info panel full wrap, frame centred" % [w, k], [left >= 0.0,
+			room >= TooltipService.WRAP - 0.5, centred or k == 1.0], [true, true, true])
+	v.free()
 
 
 ## rules/starmap.md "Map rendering": which connections are drawn, beacon icons with scanners, ship marker orbit.

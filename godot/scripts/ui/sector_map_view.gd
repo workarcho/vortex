@@ -7,9 +7,10 @@ extends Control
 ## current sector, `N. name` labels (font 7) on the neighbours, the pulsing sector target boxes, the legend boxes
 ## and the CLOSE button (closeSectorButton 103×32 at (800, 552), store_close_base.png at (−23, −7)). Presentation
 ## only: PC hover selects a neighbour and click goes at once; touch taps select and the JUMP button confirms.
-## Touch JUMP [ours]: TouchCombatButtons look (FTL_base.png + JUMP text rect) ×JUMP_SCALE right of the sector box,
-## bottom on the CLOSE plate's bottom; dim until a neighbour is selected, lit then (held = hot text). No info panel:
-## the sector tooltip is only the name, already printed on each choice's label.
+## Touch JUMP [ours]: TouchCombatButtons look (FTL_base.png + JUMP text rect) ×JUMP_SCALE right of the sector box
+## (tall canvases, `touch_below`: left of the CLOSE plate), bottom on the CLOSE plate's bottom; dim until a neighbour
+## is selected, lit then (held = hot text). No info panel: the sector tooltip is only the name, already printed on
+## each choice's label.
 
 const BOX_POS := Vector2(358, 211)
 const BOX := Rect2(358, 211, 581, 341)
@@ -80,26 +81,36 @@ func jump_rect() -> Rect2:
 	var sz := TouchCombatButtons.BASE_SIZE * JUMP_SCALE
 	var cb := FtlData.texture("img/storeUI/store_close_base.png")
 	var bottom: float = CLOSE_RECT.position.y - 7 + (float(cb.get_height()) if cb else CLOSE_RECT.size.y + 14)
+	if touch_below:  # left of the CLOSE plate, under the box
+		return Rect2(Vector2(CLOSE_RECT.position.x - 23 - TOUCH_GAP - sz.x, bottom - sz.y).round(), sz.round())
 	return Rect2(Vector2(BOX.end.x + TOUCH_GAP, bottom - sz.y).round(), sz.round())
 
 
-## Touch UI [ours] (main.gd `_touch_center_windows`): the sector map's visible group (sector box, CLOSE plate, touch
-## JUMP) in frame coordinates.
+## Touch UI [ours]: JUMP left of the CLOSE plate under the box instead of right of the box (main.gd sets it on tall
+## canvases, the open Fold: the box, centred, can then fill the width).
+var touch_below := false
+
+
+## Touch UI [ours] (main.gd `_touch_center_windows`, WindowScale): the sector map's visible group (sector box, CLOSE
+## plate, touch JUMP) in frame coordinates. The sector box itself is centred on the canvas (touch_anchor_x; the group
+## is fitted symmetric about it), not box + JUMP, which pushed the box left.
 func touch_group() -> Rect2:
 	var cb := FtlData.texture("img/storeUI/store_close_base.png")
 	var close := Rect2(CLOSE_RECT.position - Vector2(23, 7), Vector2(cb.get_size()) if cb else CLOSE_RECT.size + Vector2(46, 14))
 	return BOX.merge(close).merge(jump_rect())
 
 
-const TOUCH_MARGIN := 16.0  # canvas px kept around the scaled sector map group (touch) [ours]
-const TOUCH_SCALE_STEP := 0.25  # touch scale of the sector map: a multiple of this (even pixel rows) [ours]
+func touch_anchor_x() -> float:
+	return BOX.get_center().x
 
 
-## Touch UI [ours]: the scale that makes the group (touch_group) as big as the visible canvas `vis` allows,
-## TOUCH_MARGIN clear of its edges, in TOUCH_SCALE_STEP steps (never under ×1).
+const TOUCH_SCALE_STEP := 0.25  # automatic touch scale of the sector map: a multiple of this [ours]
+
+
+## Touch UI [ours]: the automatic scale (WindowScale `auto`, a calibrated "windows" value wins): as big as the visible
+## canvas `vis` allows (WindowScale.fit, centred on the box), in TOUCH_SCALE_STEP steps (never under ×1).
 func touch_scale(vis: Vector2) -> float:
-	var g := touch_group().size
-	var s := minf((vis.x - 2 * TOUCH_MARGIN) / g.x, (vis.y - 2 * TOUCH_MARGIN) / g.y)
+	var s := WindowScale.fit(touch_group(), vis, touch_anchor_x())
 	return maxf(1.0, floorf(s / TOUCH_SCALE_STEP + 0.001) * TOUCH_SCALE_STEP)
 
 

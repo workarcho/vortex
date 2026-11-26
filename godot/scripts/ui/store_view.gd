@@ -89,6 +89,17 @@ func _process(_d: float) -> void:
 		queue_redraw()
 
 
+## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the window, the CLOSE plate and the info box
+## column (ShipScreen.touch_base_group: same spot), plus the sell box left of it on the SELL tab.
+func touch_group() -> Rect2:
+	var g := ShipScreen.touch_base_group()
+	if run != null and run.store_tab == 1 and sell_view is EquipmentView:
+		var extra: Rect2 = (sell_view as EquipmentView).touch_extra()
+		if extra.size != Vector2.ZERO:
+			g = g.merge(extra)
+	return g
+
+
 ## PC: the disabled reason of the hovered box is the mouse tooltip (Weapon/Drone/...StoreBox::MouseMove →
 ## MouseControl::SetTooltip: max_weapons, max_drones, max_augments, have_…, max_crew, sys_full; augments instant).
 func blocked_reason(at: Vector2) -> String:

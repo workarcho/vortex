@@ -613,6 +613,8 @@ func _build() -> void:
 		if not get_viewport().size_changed.is_connected(_touch_center_band):
 			get_viewport().size_changed.connect(_touch_center_band)
 		_touch_center_band()
+		if not RenderingServer.frame_pre_draw.is_connected(_touch_center_windows):
+			RenderingServer.frame_pre_draw.connect(_touch_center_windows)  # window scale follows what they show
 	if calibrating:
 		enemy_space.ship.set_shield_layers_max(CALIB_ENEMY_SHIELDS)  # (the sandbox's static setting is left alone)
 	elif run == null:
@@ -1468,6 +1470,9 @@ func _exit_tree() -> void:
 	ShipSounds.stop_loops()  # crew / fire / brawling / distress loops
 	FtlData.pause_loops(false)
 	TooltipService.offset = Vector2.ZERO  # the touch HUD's tall-screen centring (_touch_center_band) ends here
+	TooltipService.window_scale = 1.0  # touch window scale (_touch_center_windows) ends here
+	if RenderingServer.frame_pre_draw.is_connected(_touch_center_windows):
+		RenderingServer.frame_pre_draw.disconnect(_touch_center_windows)
 
 
 ## CombatControl::MouseRClick's disarm part: weapons, teleporter, hacking, mind control.
@@ -1921,6 +1926,8 @@ func _process(delta: float) -> void:
 	if run != null:
 		TooltipText.ae = run.engine.ae
 	_check_music()
+	if RenderingServer.frame_pre_draw.is_connected(_touch_center_windows):
+		_touch_center_windows()  # also here (input this frame; headless has no frame_pre_draw), again before drawing
 	# distress (StarMap::OnLoop / Close, scripts/audio/ship_sounds.gd): every frame, also through jump / rebuild
 	# frames, so closing the map stops it at once.
 	FtlData.update_sound_loop("distress", ShipSounds.distress_count(run))
@@ -2438,6 +2445,7 @@ func _build_calibration() -> void:
 ## Calibration closed (SAVE / BACK): back to the title with the options window open.
 func _close_calibration(_saved: bool) -> void:
 	hud_calibration_live = null
+	WindowScale.live = null
 	load("res://scripts/title.gd").open_options_next = true
 	FrameHost.change_scene(get_tree(), "res://title.tscn")
 
@@ -4040,31 +4048,38 @@ func _place_touch_enemy(xf: Transform2D) -> void:
 	enemy_space.set_fixed_origin(xf * enemy_origin() - view_pos, s)
 
 
-## Window resized (device / fold change): the touch TARGET window follows the visible canvas width.
 ## Touch UI (wide / tall screens): the 1280×720 windows (event box, maps, store, ship screen, run end, Esc menu,
-## options) keep their FTL layout, centred in the visible canvas (HudLayout.frame_offset); they hit-test in local
-## coordinates, so moving them is enough. The combat HUD keeps its own touch layout (`_touch_layout`); the focus
-## tint covers the whole canvas. EndBox centres itself on open. PC: never called.
+## options) keep their FTL layout, scaled up and centred in the visible canvas (WindowScale: each window's
+## `touch_group`, the maps centred on their frame via `touch_anchor_x`; rules in scripts/ui/window_scale.gd); they
+## hit-test in local coordinates, so their own transform is enough. Runs on every resize / band change and just
+## before every frame is drawn (frame_pre_draw: the groups follow what the windows show, e.g. the event box height).
+## The combat HUD keeps its own touch layout (`_touch_layout`); the focus tint covers the whole canvas; the tooltip
+## box follows the top window's scale. EndBox (sandbox) centres itself on open. PC: never called.
 func _touch_center_windows() -> void:
-	# Per window: its own CanvasLayer's offset is taken out (the HUD band moves hud_root's layer; the Esc menu and
-	# options live on debug_layer, which has none).
+	if not is_inside_tree():
+		return
+	var vis := get_viewport().get_visible_rect().size
+	if star_map_view != null and is_instance_valid(star_map_view):
+		star_map_view.touch_below = vis.y >= TOUCH_TALL_MIN_H  # open Fold: JUMP / info under the map
+	if sector_map_view != null and is_instance_valid(sector_map_view):
+		sector_map_view.touch_below = vis.y >= TOUCH_TALL_MIN_H  # open Fold: JUMP under the box
+	var top_k := 1.0
+	# Bottom to top (the last visible one is the top window: its scale goes to the tooltip box).
 	for w in [event_box, star_map_view, sector_map_view, store_view, ship_screen, run_end_box, pause_menu,
 			vanilla_options, options]:
-		if w != null and is_instance_valid(w) and (w as Control).is_inside_tree():
-			(w as Control).position = HudLayout.frame_offset(w, true)
-	var vis := get_viewport().get_visible_rect().size
-	# Beacon map: its frame + JUMP / info panel group centred (StarMapView.touch_center_dx).
-	if star_map_view != null and is_instance_valid(star_map_view) and star_map_view.is_inside_tree():
-		star_map_view.position.x += StarMapView.touch_center_dx(vis.x)
-	# Sector map: its group (box, CLOSE, JUMP) scaled up to the canvas (SectorMapView.touch_scale) and centred.
-	if sector_map_view != null and is_instance_valid(sector_map_view) and sector_map_view.is_inside_tree():
-		var sm: SectorMapView = sector_map_view
-		var s := sm.touch_scale(vis)
-		var grp := sm.touch_group()
-		var layer := sm.get_canvas_layer_node()
-		var lo := layer.offset if layer != null else Vector2.ZERO
-		sm.scale = Vector2(s, s)
-		sm.position = ((vis - grp.size * s) / 2.0 - grp.position * s).floor() - lo
+		if w == null or not is_instance_valid(w) or not (w as Control).is_inside_tree():
+			continue
+		var c := w as Control
+		var g: Rect2 = c.call("touch_group") if c.has_method("touch_group") else Rect2()
+		if g.size == Vector2.ZERO:  # nothing to scale (stats / credits): the ×1 frame, centred as before
+			WindowScale.reset(c, HudLayout.frame_offset(c, true))
+			continue
+		var ax: float = c.call("touch_anchor_x") if c.has_method("touch_anchor_x") else NAN
+		var auto: float = (c as SectorMapView).touch_scale(vis) if c is SectorMapView else 0.0
+		var k := WindowScale.apply(c, g, ax, auto)
+		if c.visible:
+			top_k = k
+	TooltipService.window_scale = top_k
 	if end_box != null and end_box.visible:
 		end_box.position = HudLayout.frame_offset(end_box, true)
 	if focus_dim != null:
@@ -4073,6 +4088,7 @@ func _touch_center_windows() -> void:
 		focus_dim.size = r.size
 
 
+## Window resized (device / fold change): the touch TARGET window follows the visible canvas width.
 func _on_viewport_resized() -> void:
 	if input_mode == InputProfile.TOUCH and not single_view and enemy_space != null:
 		_touch_layout()

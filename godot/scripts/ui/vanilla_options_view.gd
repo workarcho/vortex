@@ -92,6 +92,12 @@ func _build_buttons() -> void:
 			"corner": 4, "slot": true}
 
 
+## Touch window scale (WindowScale): the window image, the MOD OPTIONS / CALIBRATE HUD buttons under it and the
+## message line.
+func touch_group() -> Rect2:
+	return Rect2(WINDOW_AT, Vector2(826, 476))
+
+
 static func slider_box(which: String) -> Rect2:
 	return Rect2(POS.x + 230, POS.y + (341 if which == "sound" else 391), SLIDER_W, SLIDER_H)
 

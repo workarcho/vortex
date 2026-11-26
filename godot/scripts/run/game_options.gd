@@ -16,13 +16,14 @@ extends RefCounted
 ## CALIBRATE HUD button, touch only; scripts/ui/hud_calibration_panel.gd), per device form factor (HUD_FORM_FACTORS, from the
 ## canvas: `hud_form_factor`) so the closed and the open Fold keep their own: {form factor: {group: scale}} with the
 ## groups HUD_GROUPS ("top": ship status, crew list, top buttons, PAUSE / CANCEL; "bottom": systems bar, reactor,
-## subsystems, power toggle; "weapons": weapons / drones panels). A group absent = automatic (main.gd defaults).
+## subsystems, power toggle; "weapons": weapons / drones panels; "windows": the menu windows' scale, WindowScale).
+## A group absent = automatic (main.gd defaults; WindowScale.AUTO_TARGET for "windows").
 ## Saved in the [hud_calibration] section as "<form factor>_<group>" keys. main.gd `_hud_calibration` applies them;
 ## `--hud-scale=` overrides them.
 
 const PATH := "user://ftl_options.cfg"
 const HUD_FORM_FACTORS := ["phone", "fold_cover", "fold_inner"]  # hud_calibration keys (hud_form_factor)
-const HUD_GROUPS := ["top", "bottom", "weapons"]
+const HUD_GROUPS := ["top", "bottom", "weapons", "windows"]
 const HUD_SCALE_MIN := 0.75  # calibration slider range and step
 const HUD_SCALE_MAX := 2.0
 const HUD_SCALE_STEP := 0.05

@@ -189,6 +189,16 @@ func _sliders() -> void:
 	panel.press(held)
 	panel.release(held + Vector2(0, 200))
 	near("released off the button: nothing", float(panel.live.top), 1.25)
+	# Windows: the menu windows' target (WindowScale), previewed by a sample window while it changes.
+	check("windows row: AUTO ×1.5", panel.value_text("windows"), "x1.50 AUTO")
+	_slide("windows", 1.8)
+	near("windows: live target", WindowScale.user_target(Vector2(PHONE)), 1.8)
+	await frames(2)
+	check("windows: sample window shown", panel.sample_shown(), true)
+	var sw: ConfirmWindow = panel.sample
+	near("  scaled like a menu window", sw.scale.x, WindowScale.scale_for(sw.touch_group(), Vector2(PHONE), 1.8,
+		WindowScale.screen_scale(sw)))
+	panel.live.erase("windows")  # (the checks below expect the other three groups only)
 	check("nothing saved yet", GameOptions.hud_calibration, {})
 
 
