@@ -15,6 +15,8 @@ const BOX_DRONES := 102
 const BOX_REPAIR_ONE := 110
 const BOX_REPAIR_ALL := 111
 const RES_BOXES := {BOX_FUEL: "fuel", BOX_MISSILES: "missiles", BOX_DRONES: "drones"}
+## WorldManager::OnLoop with no hostile ship: ShipManager::ClearStatus(2), (6), (1) = oxygen, piloting, engines.
+const SAFE_CLEAR_STATUS := ["oxygen", "pilot", "engines"]
 
 ## The active run, kept across scene rebuilds (main.gd reloads the scene on arrival / new event ship).
 static var current: RunState = null
@@ -563,12 +565,10 @@ func _clear_location(waited := false) -> void:
 	# alone (out of fuel it stays full: no ring).
 	if not waited:
 		ship.last_jump_ready = false
-	ship.reactor_divide = 1
-	var sens := ship.sys("sensors")
-	if sens and (env in [HazardRule.Env.NEBULA, HazardRule.Env.STORM] \
-			or (hazard != null and hazard.has_env(HazardRule.Env.NEBULA))):  # also a nebula added by an outcome
-		ship.set_power_loss("sensors", 0)
-	ship._check_reactor()
+	# WorldManager::ClearLocation -> ShipManager::ClearStatus(): every event / environment power status of the
+	# player (limit / loss / divide on any system, the storm's reactor divide) is gone; the new location's
+	# CheckStatusEffects (event <status>, nebula sensors, storm reactor) re-applies its own in _arrive.
+	ship.clear_all_status()
 	DroneSystemRule.jump(ship)
 	CloakRule.jump(ship)
 	# The game keeps running through the 2 s jumpAnimation (CommandGui::OnLoop clears bPaused while bJumping), so the
@@ -1591,7 +1591,7 @@ static func apply_status_to(s_ship: ShipState, st: Dictionary) -> void:
 		"divide":
 			s_ship.set_power_loss(s.key, lv - lv / maxi(int(st.amount), 1))
 		"clear":
-			s_ship.set_power_loss(s.key, 0)
+			s_ship.clear_status(s.key)  # ShipManager::ClearStatus(system)
 
 
 # ------------------------------------------------------------------ event ship and combat outcome (§5)
@@ -1718,9 +1718,15 @@ func tick(seconds: float) -> void:
 
 ## WorldManager::OnLoop: no hostile ship and not HostileEnvironment -> ShipManager::SetSafe (FTL full, teleporter /
 ## cloaking / battery cooldowns cleared, bWasSafe). Mind control, hacking and the rest keep their timers.
+## No hostile ship (even in a hostile environment) -> ShipManager::ClearStatus(2 / 6 / 1): event power statuses on
+## oxygen, piloting and engines end with the fight; the rest (weapons, shields, sensors...) wait for the jump.
 func _update_ftl_safe() -> void:
-	if ftl_safe():
+	if has_hostile():
+		return
+	if not hostile_environment():
 		ship.set_safe()
+	for key in SAFE_CLEAR_STATUS:
+		ship.clear_status(key)
 
 
 ## Game over (CommandGui::CheckGameover) reported by the scene: results screen.

@@ -231,6 +231,7 @@ func _run() -> void:
 	_boarder_checks(r)
 
 	_crew_choice_preview()
+	_status_clear_checks()
 
 	# --- the user's data
 	var real := EventDB.shared()
@@ -443,6 +444,116 @@ func _boarder_checks(r: RunState) -> void:
 	check("ghost boarders: 50 HP", r.ship.intruders().map(func(c): return c.max_hp), [50.0, 50.0])
 	check("choice outcome environment starts the hazard", r.hazard != null and r.hazard.env == 1, true)
 	r.hazard = null
+
+
+## Event power status lifetime (rules/events.md "Status effects: lifetime"): WorldManager::ClearLocation ->
+## ShipManager::ClearStatus() clears every system's status on the jump; WorldManager::OnLoop with no hostile ship
+## clears only oxygen / piloting / engines (ClearStatus(2), (6), (1)); the new location's nebula / storm status
+## is applied after the clear.
+func _status_clear_checks() -> void:
+	print("Event status lifetime")
+	var r := RunState.new_run(4242)
+	for i in 10:
+		if r.phase == RunState.Phase.DIALOG:
+			r.choose(maxi(r.dialog_choices.find_custom(func(v): return v.enabled), 0))
+		elif r.phase == RunState.Phase.MESSAGE:
+			r.apply(RunIntent.make(RunIntent.CONTINUE))
+	var ps := r.ship
+	var wl := ps.sys("weapons").get_level()
+	# NEBULA_SLUG_FAKE_STORE_LIST, event 2: a hostile jelly ship, a slug boarder, weapons limited to 0.
+	var node: XmlNode = r.engine.db.lists["NEBULA_SLUG_FAKE_STORE_LIST"][1]
+	var ev := r.engine.create_event(node, "NEBULA_SLUG_FAKE_STORE_LIST_inline", 0)
+	check("  slug fake store #2: limit weapons 0", ev.status, [{"type": "limit", "target": "player",
+		"system": "weapons", "amount": 0}])
+	r.show_event(ev)
+	check("  weapons limited to 0 (all bars lost), hostile ship", [ps.sys("weapons").power_loss,
+		ps.sys("weapons").max_power(), r.has_hostile()], [wl, 0, true])
+	for i in 10:
+		r.tick(0.1)
+	check("  still limited during the fight", ps.sys("weapons").max_power(), 0)
+	r.enemy.done = true  # the fight is over (ship destroyed / gone)
+	r.tick(0.1)
+	check("  fight over: weapons are not in the safe partial clear (still limited)", ps.sys("weapons").max_power(), 0)
+	var dest := int(r.map.links_of(r.current_beacon)[0])
+	var plain := r.engine.new_event("STATUS_TEST_PLAIN")
+	plain.text = "nothing"
+	plain.content = true
+	r.map.beacons[dest].event = plain
+	r.map.beacons[dest].nebula = false
+	r.jump_to(dest)
+	check("  after the jump: weapons limit gone (ClearLocation -> ClearStatus)", [ps.sys("weapons").power_loss,
+		ps.sys("weapons").max_power()], [0, wl - ps.sys("weapons").damage])
+	check("  weapons are not re-powered by ClearStatus (power 0 kept)", ps.weapons_power_used(), 0)
+
+	# Safe partial clear: oxygen / piloting / engines when no hostile ship, even in a hostile environment.
+	if r.phase == RunState.Phase.DIALOG:
+		r.choose(0)
+	var eng_sys := ps.sys("engines")
+	var eng_pow := eng_sys.power
+	var lim := r.engine.new_event("STATUS_TEST_LIMITS")
+	lim.text = "limits"
+	lim.content = true
+	for sid in ["engines", "oxygen", "pilot", "shields", "weapons"]:
+		lim.status.append({"type": "limit", "target": "player", "system": sid, "amount": 0})
+	lim.ship = {"template": "PIRATE", "node": r.engine.db.ships["PIRATE"], "hostile": true, "seed": 3}
+	r.show_event(lim)
+	var lost := func(): return ["engines", "oxygen", "pilot", "shields", "weapons"].map(
+		func(s): return ps.sys(s).power_loss > 0)
+	check("  limits applied with a hostile ship", [lost.call(), r.has_hostile()],
+		[[true, true, true, true, true], true])
+	if r.phase == RunState.Phase.DIALOG:
+		r.choose(0)
+	r.tick(0.1)
+	check("  hostile ship: nothing cleared per frame", lost.call(), [true, true, true, true, true])
+	r.hazard = HazardRule.create(HazardRule.Env.SUN, 2, 4, 2)
+	r.enemy.hostile = false
+	check("  sun beacon: hostile environment, not FTL-safe", [r.hostile_environment(), r.ftl_safe()], [true, false])
+	r.tick(0.1)
+	check("  no hostile ship -> ClearStatus(2/6/1): oxygen, piloting, engines only", lost.call(),
+		[false, false, false, true, true])
+	check("  engines re-powered by CheckForRepower", eng_sys.power, eng_pow)
+	r.hazard = null
+	r.env = -1
+
+	# Nebula / storm status after arrival: applied after the jump's clear.
+	var neb := int(r.map.links_of(r.current_beacon)[0])
+	r.map.beacons[neb].event = plain.duplicate(true)
+	r.map.beacons[neb].nebula = true
+	r.map.beacons[neb].visited = 0
+	r.jump_to(neb)
+	var sl := ps.sys("sensors").get_level() if ps.sys("sensors") else 0
+	check("  nebula arrival: sensors lost, old shields / weapons limits gone", [ps.sys("sensors").power_loss if
+		ps.sys("sensors") else 0, ps.sys("shields").power_loss, ps.sys("weapons").power_loss], [sl, 0, 0])
+	if r.phase == RunState.Phase.DIALOG:
+		r.choose(0)
+	for i in 5:
+		r.tick(0.1)
+	check("  safe in the nebula: sensors stay lost (not in the partial clear)", ps.sys("sensors").power_loss if
+		ps.sys("sensors") else 0, sl)
+	var storm := int(r.map.links_of(r.current_beacon)[0])
+	var st_ev := plain.duplicate(true)
+	st_ev.environment = HazardRule.Env.STORM
+	r.map.beacons[storm].event = st_ev
+	r.map.beacons[storm].nebula = false
+	r.map.beacons[storm].visited = 0
+	r.jump_to(storm)
+	check("  storm arrival: reactor divide 2, sensors lost", [ps.reactor_divide, ps.sys("sensors").power_loss if
+		ps.sys("sensors") else 0], [2, sl])
+	if r.phase == RunState.Phase.DIALOG:
+		r.choose(0)
+	var calm := int(r.map.links_of(r.current_beacon)[0])
+	r.map.beacons[calm].event = plain.duplicate(true)
+	r.map.beacons[calm].nebula = false
+	r.map.beacons[calm].visited = 0
+	r.jump_to(calm)
+	check("  leaving the storm: reactor divide and sensors loss cleared", [ps.reactor_divide,
+		ps.sys("sensors").power_loss if ps.sys("sensors") else 0], [1, 0])
+	# "clear" type: ShipManager::ClearStatus(system) on one system only.
+	RunState.apply_status_to(ps, {"type": "limit", "system": "shields", "amount": 0})
+	RunState.apply_status_to(ps, {"type": "limit", "system": "doors", "amount": 0})
+	RunState.apply_status_to(ps, {"type": "clear", "system": "shields", "amount": 100})
+	check("  clear shields: shields back, doors still limited", [ps.sys("shields").power_loss,
+		ps.sys("doors").power_loss > 0], [0, true])
 
 
 ## Event boarders at a later beacon (rules/events.md "Ownership and later beacons", crew_ai.md "Retreat"): they are

@@ -699,6 +699,25 @@ func set_power_loss(id: String, n: int) -> void:
 	_on_unlocked(s)  # CheckForRepower: normal systems regain what they had
 
 
+## ShipManager::ClearStatus(systemId) -> ShipSystem::ClearStatus: the event power cap / loss / divide of one system
+## back to none (1000 / 0 / 1). Only a system that had a status runs CheckForRepower (not weapons / drones, which
+## the player re-powers per item); one without a status is left alone.
+func clear_status(key: String) -> void:
+	var s := sys(key)
+	if s != null and s.power_loss > 0:
+		set_power_loss(key, 0)
+
+
+## ShipManager::ClearStatus() (WorldManager::ClearLocation, every jump / new location): ShipSystem::ClearStatus on
+## every system plus PowerManager::ClearStatus (the reactor's cap / loss / divide: the ion storm's divide).
+## The new location's own status effects (nebula sensors, storm reactor) are applied after it by CheckStatusEffects.
+func clear_all_status() -> void:
+	for key in systems.keys():
+		clear_status(key)
+	reactor_divide = 1
+	_check_reactor()
+
+
 ## Ions: lock the system and remove power (weapons: from the last slot).
 func ion_system(id: String, amount: int) -> void:
 	var s := sys(id)
