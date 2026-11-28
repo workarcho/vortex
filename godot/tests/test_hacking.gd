@@ -139,16 +139,53 @@ func test_launch_and_flight() -> void:
 		[Drone.T_OTHER, false])
 	# Landing points: on the target room directly when a scan line reaches it first.
 	var rng := RandomNumberGenerator.new()
-	var direct := 0
-	for i in 40:
+	for i in 3:
 		var land := HackingRule.pick_landing(e, e.sys("shields").room, rng)
-		var ahead: Vector2 = land.point + land.dir * 1.0
-		if e.room_at(ahead) == e.sys("shields").room:
-			direct += 1
-		if i < 3:
-			check("landing point %d on the hull edge" % i,
-				e.room_at(ahead) >= 0 and e.room_at(land.point - land.dir) < 0, true)
-	check("some landings directly on the target room", direct > 0, true)
+		check("landing point %d on the hull edge" % i,
+			e.room_at(land.point + land.dir) >= 0 and e.room_at(land.point - land.dir) < 0, true)
+	_check_landing_rooms(e)
+	_check_landing_rooms(enemy("MANTIS_FIGHTER"))
+
+
+## PickDestination scans every side (random order) before settling: a room some scan line reaches is always landed
+## on directly, whatever the side order; a room no line reaches gets the landing point closest to its centre,
+## the same distance for every side order (vanilla: the drone sticks next to the room it hacks).
+func _check_landing_rooms(e: ShipState) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var direct_rooms := 0
+	var inner_rooms := 0
+	var all_direct := true
+	var inner_same := true
+	var inner_closest := true
+	var edge := []  # every landing point seen (to compare the inner rooms' choice against)
+	var per_room := {}
+	for r in e.layout.rooms:
+		var lands := []
+		for k in 12:
+			lands.append(HackingRule.pick_landing(e, r.id, rng))
+		per_room[r.id] = lands
+		for l in lands:
+			edge.append(l.point)
+	for r in e.layout.rooms:
+		var lands: Array = per_room[r.id]
+		var hits := lands.filter(func(l): return e.room_at(l.point + l.dir) == r.id)
+		var centre := e.room_rect(r.id).get_center()
+		if not hits.is_empty():
+			direct_rooms += 1
+			all_direct = all_direct and hits.size() == lands.size()
+		else:
+			inner_rooms += 1
+			var d0: float = (lands[0].point as Vector2).distance_to(centre)
+			for l in lands:
+				inner_same = inner_same and is_equal_approx((l.point as Vector2).distance_to(centre), d0)
+			for pt in edge:
+				inner_closest = inner_closest and (pt as Vector2).distance_to(centre) >= d0 - 0.01
+	var bp := String(e.blueprint.get("name", "?"))
+	check("%s: reachable rooms always landed on directly (%d rooms)" % [bp, direct_rooms],
+		[direct_rooms > 0, all_direct], [true, true])
+	check("%s: inner rooms (%d): the closest landing point, whatever the side order" % [bp, inner_rooms],
+		[inner_same, inner_closest], [true, true])
 
 
 func _empty_room(s: ShipState) -> int:

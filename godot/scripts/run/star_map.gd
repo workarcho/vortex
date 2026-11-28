@@ -8,6 +8,7 @@ extends RefCounted
 ##   visited: int, known: bool, nebula: bool, exit: bool, env: int, fleet: bool (overtaken by the rebels),
 ##   shop: RunStore or null (generated on the first visit), event_fresh: bool (new event on a visited beacon),
 ##   ship_left: bool (set when the player left it with a hostile event ship still alive),
+##   kept_ship: {} (that ship's event, saved by RunState._keep_location_ship; created again on the next visit),
 ##   quest: bool (questLoc: QUEST label + map_quest_loc text; cleared on arrival)}
 
 ## Map rendering rules (rules/starmap.md "Map rendering"; StarMap::OnRender / DrawConnection) [exe].

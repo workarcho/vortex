@@ -447,6 +447,7 @@ func _run() -> void:
 
 	_touch_map_view()
 	_jump_gates()
+	_left_ship_checks()
 
 	# Event crew (FRIENDLY_SLAVER choice 1): named crew in the pilot room, shown as a ResourceBox crew item.
 	var rc := RunState.new_run(7)
@@ -512,6 +513,139 @@ func _tap(v: Control, p: Vector2) -> void:
 
 ## Touch beacon map view: JUMP states, the fixed info panel (selected beacon; a held finger previews another one
 ## until it lifts), PC unchanged (no JUMP, no panel, hover selects).
+## Builds the event ship of `r` (as the scene does: SaveGame.take_enemy_ship) and makes it the player's opponent.
+func _scene_enemy(r: RunState) -> ShipState:
+	var es := SaveGame.take_enemy_ship(r)
+	r.ship.opponent = es
+	es.opponent = r.ship
+	return es
+
+
+## WorldManager::ClearLocation / CreateLocation: a hostile ship the player jumped away from is saved into the
+## beacon's event (SaveToBlueprint) and is there again, hostile, on the next visit; ships that were escaping,
+## surrendered, destroyed or not hostile are gone. Overtaken beacons replay their fleet event.
+func _left_ship_checks() -> void:
+	print("\nA hostile ship left behind (ClearLocation / CreateLocation)")
+	var r := RunState.new_run(31337)
+	close_dialogs(r)
+	var sb := ship_beacon(r, false)
+	r.jump_to(sb)
+	close_dialogs(r)
+	var es := _scene_enemy(r)
+	var bp := String(r.enemy.blueprint)
+	var hull0 := es.max_hull
+	es.hull = hull0 - 3
+	var own := es.crew.filter(func(c): return not c.player_owned and not c.is_drone())
+	var names := own.map(func(c): return c.name_long)
+	own[0].hp = 1.0  # hurt crew come back at full health (CrewBlueprint has no health)
+	var killed: CrewMember = own[-1] if own.size() > 1 else null
+	if killed != null:
+		killed.hp = 0.0
+		names.pop_back()
+	var sys_id: String = es.systems.keys()[0]
+	es.damage_system(sys_id, 1)
+	var weapons := es.weapons.map(func(w): return String(w.bp.name))
+	var missiles := es.missiles
+	check("the fight is on", r.has_hostile(), true)
+	var away: int = r.map.links_of(sb)[0]
+	r.jump_to(away)
+	var b: Dictionary = r.map.beacon(sb)
+	check("left alive: kept on the beacon, map shows it (red triangle)", [b.has("kept_ship"), b.ship_left,
+		r.map.beacon_icon(sb, false)[1]], [true, true, "map_icon_triangle_red.png"])
+	check("saved hostile", bool(b.kept_ship.hostile), true)
+	close_dialogs(r)
+	# The run save keeps it (beacons are plain run data).
+	var rs := SaveGame.restore(SaveGame.build(r))
+	if rs.has_hostile():
+		rs.enemy.done = true
+	rs.jump_to(sb)
+	check("  survives a save + load", [String(rs.enemy.get("blueprint", "")), rs.has_hostile(),
+		SaveGame.take_enemy_ship(rs).hull], [bp, true, hull0 - 3])
+	if r.has_hostile():  # the neighbour had its own fight: settle it without keeping anything
+		r.enemy.done = true
+	r.ship.opponent = null
+	var es0 := r.enemy_serial
+	r.jump_to(sb)
+	check("revisit: the same ship is back, hostile, no event box", [r.enemy_serial - es0, String(r.enemy.blueprint),
+		r.has_hostile(), r.phase], [1, bp, true, RunState.Phase.IDLE])
+	check("  no longer stored on the beacon while it is here", r.map.beacon(sb).has("kept_ship"), false)
+	var es2 := _scene_enemy(r)
+	var own2 := es2.crew.filter(func(c): return not c.player_owned and not c.is_drone())
+	check("  hull as it was left (SaveToBlueprint health)", es2.hull, hull0 - 3)
+	check("  the surviving crew, by name, at full health", [own2.map(func(c): return c.name_long),
+		own2.all(func(c): return c.hp == c.max_hp)], [names, true])
+	check("  systems repaired (a blueprint has no damage)", es2.sys(sys_id).damage, 0)
+	check("  same weapons and missiles", [es2.weapons.map(func(w): return String(w.bp.name)), es2.missiles],
+		[weapons, missiles])
+	check("  FTL drive empty again (hostile)", r.ship.ftl_charge, 0.0)
+	# Leaving again keeps it again; destroying it then ends it for good.
+	es2.hull = 2
+	r.jump_to(away)
+	close_dialogs(r)
+	if r.has_hostile():
+		r.enemy.done = true
+	r.ship.opponent = null
+	r.jump_to(sb)
+	var es3 := _scene_enemy(r)
+	check("left twice: still there, hull 2", [r.has_hostile(), es3.hull], [true, 2])
+	explode(es3)
+	check("destroyed", r.check_combat(es3), "destroyed")
+	close_dialogs(r)
+	r.jump_to(away)
+	check("destroyed: nothing kept, plain visited beacon", [r.map.beacon(sb).has("kept_ship"),
+		r.map.beacon(sb).ship_left], [false, false])
+	close_dialogs(r)
+	if r.has_hostile():
+		r.enemy.done = true
+	r.ship.opponent = null
+	r.jump_to(sb)
+	check("  revisit: empty beacon", [r.enemy.is_empty(), r.has_hostile()], [true, false])
+
+	# Not kept: escaping, surrendered, not hostile.
+	for kind in ["escaping", "surrendered", "neutral"]:
+		var rk := RunState.new_run(31337)
+		close_dialogs(rk)
+		rk.jump_to(sb)
+		close_dialogs(rk)
+		_scene_enemy(rk)
+		match kind:
+			"escaping":
+				rk.enemy.escaping = true
+			"surrendered":
+				rk.enemy.surrendered = true
+			"neutral":
+				rk.enemy.hostile = false
+		rk.jump_to(away)
+		close_dialogs(rk)
+		if rk.has_hostile():
+			rk.enemy.done = true
+		rk.ship.opponent = null
+		rk.jump_to(sb)
+		check("%s ship: gone on the next visit" % kind, [rk.map.beacon(sb).get("ship_left", false), rk.enemy.is_empty()],
+			[false, true])
+
+	# An overtaken beacon (fleetPosition 1): ClearEvent leaves its event alone, so the fleet event fires again.
+	var rf := RunState.new_run(31337)
+	close_dialogs(rf)
+	var fb: int = rf.map.links_of(rf.current_beacon)[0]
+	RebelFleet.overtake(rf.map, fb, rf.engine)
+	rf.jump_to(fb)
+	var fev := String(rf.dialog.get("name", ""))
+	close_dialogs(rf)
+	var fes := _scene_enemy(rf)
+	var fleet_bp := String(rf.enemy.get("blueprint", ""))
+	fes.hull -= 1
+	rf.jump_to(rf.map.links_of(fb)[0] if int(rf.map.links_of(fb)[0]) != fb else rf.map.links_of(fb)[1])
+	close_dialogs(rf)
+	if rf.has_hostile():
+		rf.enemy.done = true
+	rf.ship.opponent = null
+	rf.map.beacon(fb).fleet = true  # in case the fleet sweep re-took it: it stays overtaken either way
+	rf.jump_to(fb)
+	check("overtaken beacon: its fleet event again, with the ship left there", [String(rf.dialog.get("name", "")),
+		String(rf.enemy.get("blueprint", "")), rf.enemy.has("kept")], [fev, fleet_bp, true])
+
+
 func _touch_map_view() -> void:
 	print("touch map view: JUMP + info panel")
 	var rv := RunState.new_run(77)

@@ -83,3 +83,5 @@ static func overtake(map: StarMap, id: int, engine: EventEngine) -> void:
 	b.shop = null
 	b.event = engine.base_event(n)
 	b.event_fresh = true  # the new event fires even on an already visited beacon [inferred]
+	b.erase("kept_ship")  # a new LocationEvent: a ship left here is gone with the old one
+	b.ship_left = false

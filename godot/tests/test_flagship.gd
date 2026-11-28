@@ -36,6 +36,7 @@ func _run() -> void:
 	test_wait_animation()
 	test_super_drone_save()
 	test_credits()
+	test_victory_crew_names()
 	test_artillery_systems()
 	test_jump_out_visuals()
 	test_boss_target_box()
@@ -430,6 +431,35 @@ func test_credits() -> void:
 	check("hint fades", is_equal_approx(m.skip_timer, 0.5), true)
 	c.free()
 	m.free()
+
+
+## CommandGui::Victory -> CrewMemberFactory::GetCrewNames: player crew whose CountForVictory holds (alive, or
+## clone_ready: dead but the clonebay will clone it). With nobody left the credit line is empty under thank_crew
+## (1.6.9 has no special text for it).
+func test_victory_crew_names() -> void:
+	print("Victory crew names (GetCrewNames / CountForVictory)")
+	var r := RunState.new_run(11, "PLAYER_SHIP_HARD", EventEngine.Difficulty.NORMAL, "", true)
+	r.score.track_profile = false
+	var crew := r.ship.crew.filter(func(c): return c.player_owned and not c.is_drone())
+	check("all alive: every crew member", LastStand.victory_crew_names(r),
+		crew.map(func(c): return c.display_name()))
+	for c in crew:
+		c.hp = 0.0
+	check("all dead, no clonebay: nobody", LastStand.victory_crew_names(r), [])
+	check("empty crew line", CreditScreen.crew_text(LastStand.victory_crew_names(r)), "")
+	check("thank_crew is still the line above it", CreditScreen.text_of("thank_crew"), "And her successful crew:")
+	RunStore.install_system(r.ship, "clonebay")
+	check("dead but clone_ready (clonebay installed): still counted", LastStand.victory_crew_names(r).size(),
+		crew.size())
+	ClonebayRule.collect_dead(r.ship, [r.ship])
+	for c in crew:
+		c.dead_time = 5.0
+	ClonebayRule.collect_dead(r.ship, [r.ship])
+	check("in the clone queue: counted", [r.ship.clone_queue.size(), LastStand.victory_crew_names(r).size()],
+		[crew.size(), crew.size()])
+	ClonebayRule.kill_no_clone(crew[0])
+	r.ship.clone_queue.erase(crew[0])
+	check("permanently dead (noClone): not counted", LastStand.victory_crew_names(r).size(), crew.size() - 1)
 
 
 func test_artillery_systems() -> void:

@@ -431,7 +431,7 @@ func jump_to(id: int) -> void:
 	id = int(to)
 	map_open = false
 	selected = -1
-	beacon()["ship_left"] = has_hostile()  # map: red triangle on a visited beacon with a hostile ship left alive
+	_keep_location_ship(beacon())  # ClearLocation: a hostile ship left alive stays at the beacon
 	_advance_fleet(beacon())
 	ship.fuel = maxi(ship.fuel - 1, 0)
 	current_beacon = id
@@ -523,6 +523,7 @@ func _finish_wait() -> void:
 			n += "_DLC"
 	b.event = engine.base_event(n, int(rng.randi() & 0x7fffffff))
 	b.event_fresh = true
+	b.erase("kept_ship")  # a new location event: nothing of the old one is left
 	_log("wait (fuel 0): %s, fleet x %d" % [n, int(fleet.center.x)])
 	_clear_location(true)
 	_arrive(false)
@@ -610,14 +611,25 @@ func _arrive(count_visit: bool) -> void:
 		for n in b.links:
 			map.beacons[n].known = true
 	arrival_serial += 1
-	# WorldManager::CreateLocation: the beacon's event; a revisited beacon has nothing left [inferred] except
-	# its store; a fresh event (fleet, no fuel) fires again.
+	# WorldManager::CreateLocation: the beacon's event. Leaving it ran LocationEvent::ClearEvent (text, choices,
+	# rewards, damage, boarders, status effects gone; the store kept), so a revisited beacon shows nothing except
+	# its store and the hostile ship left there alive (`kept_ship`, see _keep_location_ship), which is created
+	# again at once (CreateShip from the saved ShipEvent, no box). ClearEvent returns at once on an overtaken beacon
+	# (fleetPosition 1): its whole fleet event fires again, a new rebel ship included. A fresh event (fleet
+	# takeover, no fuel) fires again.
 	var ev: Dictionary = b.event
-	if b.visited > 1 and not b.event_fresh:
+	var kept: Dictionary = b.get("kept_ship", {})
+	b.erase("kept_ship")
+	var revisit: bool = b.visited > 1 and not b.event_fresh
+	if revisit and not b.get("fleet", false):
 		ev = engine.new_event("REVISIT")
 		ev.store = b.event.get("store", false)
 		ev.choices = [{"text": engine.tr_text("continue"), "req": "", "lvl": 1, "max_lvl": 1 << 30,
 			"max_group": -1, "blue": false, "hidden": true, "event": {}}]
+	elif not kept.is_empty():
+		ev = ev.duplicate()
+		ev.ship = kept  # the fleet event again, with the ship left there
+		kept = {}
 	b.event_fresh = false
 	ev = LastStand.location_event(self, b, ev)  # the flagship's beacon: BOSS_TEXT_n + the next stage
 	if not b.get("fleet", false):
@@ -628,7 +640,12 @@ func _arrive(count_visit: bool) -> void:
 	if env < 0 and b.nebula and own_env:
 		env = HazardRule.Env.NEBULA
 	if env < 0 and b.event.get("environment", -1) != -1 and own_env:
-		env = int(b.event.environment)
+		# ClearEvent keeps the environment of an exit beacon (it only clears text / choices / rewards there) and of
+		# a beacon whose hostile ship was kept; elsewhere only a nebula (3) or ion storm (4) survives it.
+		var e0 := int(b.event.environment)
+		if not revisit or b.get("exit", false) or not kept.is_empty() or e0 in [HazardRule.Env.NEBULA,
+				HazardRule.Env.STORM]:
+			env = e0
 	b.env = env
 	if env >= 0:
 		var sh := ship.sys("shields")
@@ -640,6 +657,9 @@ func _arrive(count_visit: bool) -> void:
 		hazard.pds_origin = HazardRule.pds_origin_for(space)  # the ASB gun: planet, or the fleet's gun ship
 	Hooks.emit(&"beacon_arrived", self, current_beacon)
 	_arrival_env_done = true  # CreateLocation called ModifyEnvironment once (above); UpdateLocation is for later events
+	if not kept.is_empty():
+		_spawn_enemy(kept)  # CreateLocation -> CreateShip(event.ship): the ship left here, hostile again
+		_log("the %s left here is still at the beacon" % String(kept.kept.blueprint))
 	show_event(ev)
 	_arrival_env_done = false
 	if b.event.get("store", false) or ev.get("store", false):
@@ -1598,13 +1618,22 @@ static func apply_status_to(s_ship: ShipState, st: Dictionary) -> void:
 
 func _spawn_enemy(ship_ev: Dictionary) -> void:
 	var setup := engine.setup_ship(ship_ev)
-	var plan := ShipGenerator.generate(setup.blueprint, sector, engine.difficulty, int(ship_ev.seed), ship_ev.node,
-		engine.ae, engine.crew_rarity_table())
+	var kept: Dictionary = ship_ev.get("kept", {})
+	var plan: Dictionary
+	if kept.is_empty():
+		plan = ShipGenerator.generate(setup.blueprint, sector, engine.difficulty, int(ship_ev.seed), ship_ev.node,
+			engine.ae, engine.crew_rarity_table())
+	else:
+		# CreateShip with actualBlueprint set: CompleteShip::OnInit(actualBlueprint) instead of ShipGenerator.
+		setup.blueprint = String(kept.blueprint)
+		plan = (kept.plan as Dictionary).duplicate(true)
 	enemy = {"ship_ev": ship_ev, "blueprint": setup.blueprint, "plan": plan, "hostile": bool(ship_ev.hostile),
 		"surrendered": false, "done": false, "outcome": "", "has_surrender": setup.has_surrender,
 		"surrender_threshold": setup.surrender_threshold, "escape_threshold": setup.escape_threshold,
 		"has_escape": setup.has_escape, "escape_timer": float(setup.escape_timer), "escaping": false,
 		"escaped": false, "status": []}
+	if not kept.is_empty():
+		enemy.kept = kept.state
 	enemy_serial += 1
 	ship.ftl_charge = 0.0
 	store_open = false
@@ -1619,12 +1648,90 @@ func build_enemy_ship() -> ShipState:
 	var es := ShipState.new(enemy.blueprint, false)
 	if enemy.has("plan"):
 		ShipGenerator.apply(es, enemy.plan)
+	if enemy.has("kept"):
+		apply_kept_state(es, enemy.kept)
 	Hooks.emit(&"enemy_ship_built", self, es)
 	for st in enemy.get("status", []):
 		apply_status_to(es, st)
 	if hazard != null:
 		hazard.apply_status(es)
 	return es
+
+
+## WorldManager::ClearLocation, on leaving the beacon `b` (rules/starmap.md §3 "A ship left behind"): an event ship
+## that is not escaping, not surrendered, not destroyed, hostile and not the flagship is written back into the
+## location's event: baseLocationEvent.ship = currentShipEvent with hostile = true and actualBlueprint =
+## ShipManager::SaveToBlueprint(true) of the ship as it is now. Otherwise the ship is gone (ship.present = false,
+## except on an overtaken beacon). `ship_left` marks the visited beacon on the map (red triangle,
+## map_hostile_loc) exactly while a ship is kept there.
+func _keep_location_ship(b: Dictionary) -> void:
+	b.erase("kept_ship")
+	b.ship_left = false
+	if enemy.is_empty() or enemy.get("boss", false) or not enemy.get("hostile", false) or enemy.get("done", false) \
+			or enemy.get("surrendered", false) or enemy.get("escaping", false) or enemy.get("escaped", false) \
+			or not enemy.has("plan"):
+		return
+	var es := ship.opponent
+	if es != null and es.is_destroyed():
+		return
+	var sev: Dictionary = (enemy.ship_ev as Dictionary).duplicate()
+	sev.hostile = true
+	sev.erase("hostile_only")
+	var plan: Dictionary = (enemy.plan as Dictionary).duplicate(true)
+	var state := {}
+	if es != null:
+		state = kept_state(es)
+		plan.levels = state.levels
+		plan.crew = state.crew.map(func(c): return c.race)
+		plan.crew_groups = [state.crew.size()]  # AddInitialCrew(customCrew): one call
+		plan.weapons = state.weapons
+		plan.drones = state.drones
+		plan.drone_parts = state.drone_parts
+		plan.augments_removed = []
+	elif enemy.has("kept"):
+		state = enemy.kept  # left again before its ship was ever built (headless): as it was saved
+	sev.kept = {"blueprint": String(enemy.blueprint), "plan": plan, "state": state}
+	b.kept_ship = sev
+	b.ship_left = true
+
+
+## ShipManager::SaveToBlueprint(true) of the event ship: hull, missiles, drone parts, augments, every system's
+## level (powerState.second), the weapons and drones carried, and the crew aboard that are its own (not intruders,
+## not crew drones) as CrewBlueprints (name, race, skills; health is not saved). System damage, crew health, fires,
+## breaches and oxygen are not part of a blueprint: the ship comes back repaired, its crew at full health.
+static func kept_state(es: ShipState) -> Dictionary:
+	var levels := {}
+	for id in es.systems:
+		levels[id] = int(es.systems[id].level)
+	var crew := []
+	for c in es.crew:
+		if c.is_alive() and not c.player_owned and not c.is_drone():
+			crew.append({"race": c.race, "name_long": c.name_long, "name_short": c.name_short, "male": c.male,
+				"skills": c.skills.duplicate()})
+	return {"hull": es.hull, "missiles": es.missiles, "drone_parts": es.drone_parts,
+		"augments": es.augments.duplicate(), "levels": levels, "crew": crew,
+		"weapons": es.weapons.map(func(w): return String(w.bp.get("name", ""))),
+		"drones": es.drones.map(func(d): return String(d.bp.get("name", "")))}
+
+
+## CompleteShip::OnInit(actualBlueprint): the kept ship's hull, resources, augments and crew identities over the
+## ship built from its saved plan (levels, crew races, weapons, drones).
+static func apply_kept_state(es: ShipState, st: Dictionary) -> void:
+	if st.is_empty():
+		return
+	es.hull = clampi(int(st.hull), 1, es.max_hull)
+	es.missiles = int(st.missiles)
+	es.drone_parts = int(st.drone_parts)
+	es.augments = (st.augments as Array).duplicate()
+	var own := es.crew.filter(func(c): return not c.player_owned and not c.is_drone())
+	for i in mini(own.size(), (st.crew as Array).size()):
+		var cd: Dictionary = st.crew[i]
+		var c: CrewMember = own[i]
+		c.name_long = String(cd.name_long)
+		c.name_short = String(cd.name_short)
+		c.male = bool(cd.male)
+		c.skills = (cd.skills as Dictionary).duplicate()
+	es.crew_changed()
 
 
 ## WorldManager::OnLoop per frame for the event ship (`es` = its ShipState in the combat scene), rules/events.md

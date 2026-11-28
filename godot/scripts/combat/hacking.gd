@@ -288,42 +288,49 @@ static func any_hacked(ship: ShipState) -> bool:
 
 # ------------------------------------------------------------ landing point (PickDestination)
 
-## HackingDrone::PickDestination (algorithm per xftl doc/hacking): a random side; scan lines (tile rows
-## for left/right, tile columns for top/bottom) across the ship from that side; each line's first room
-## tile gives a landing point on its outer edge. Land on the target room directly if a line reaches it
-## first (random among those), else the landing point closest to the target room's centre.
+## HackingDrone::PickDestination (0x44dbf0) + CheckAxis: the four sides (0 left, 1 right, 2 top, 3 bottom) are
+## tried in a random order (each pick = rand % sides left, removed from the list). Per side, scan lines cross the
+## ship 35 px apart (tile columns for top / bottom, tile rows for left / right, in increasing x / y); CheckAxis
+## walks each line from that side and the first room it meets is the line's landing point. The first line that
+## meets the target room is taken at once; otherwise, once every side was scanned, the line whose landing point
+## is closest to the target room's centre (the first one on a tie). So the drone always lands next to its room,
+## on the room itself whenever any side can reach it.
 ## Returns {point: Vector2 (target-local), dir: Vector2 (inward flight direction)}.
 static func pick_landing(t: ShipState, room: int, rng: RandomNumberGenerator) -> Dictionary:
-	var side := rng.randi() % 4  # 0 from the left, 1 right, 2 top, 3 bottom
 	var b := t.rooms_bounds()
 	var T := float(ShipState.T)
-	var dir: Vector2 = [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP][side]
-	var cands := []  # [point, room]
-	var lines := int(round((b.size.y if side < 2 else b.size.x) / T))
-	var steps := int(round((b.size.x if side < 2 else b.size.y) / T))
-	for li in lines:
-		for k in steps:
-			var idx := k if side % 2 == 0 else steps - 1 - k
-			var c := Vector2.ZERO
-			if side < 2:
-				c = Vector2(b.position.x + (idx + 0.5) * T, b.position.y + (li + 0.5) * T)
-			else:
-				c = Vector2(b.position.x + (li + 0.5) * T, b.position.y + (idx + 0.5) * T)
-			var r := t.room_at(c)
-			if r >= 0:
-				cands.append([c - dir * (T / 2.0), r])
-				break
-	if cands.is_empty():
-		return {"point": t.shield_center, "dir": dir}
-	var direct := cands.filter(func(e): return e[1] == room)
-	if not direct.is_empty():
-		return {"point": direct[rng.randi() % direct.size()][0], "dir": dir}
 	var centre := t.room_rect(room).get_center() if room >= 0 else t.shield_center
-	var best: Array = cands[0]
-	for e in cands:
-		if (e[0] as Vector2).distance_to(centre) < (best[0] as Vector2).distance_to(centre):
-			best = e
-	return {"point": best[0], "dir": dir}
+	var sides := [2, 3, 0, 1]  # PickDestination's side list, in its push order
+	var best := {}
+	var best_d := INF
+	while not sides.is_empty():
+		var side: int = sides.pop_at(rng.randi() % sides.size())
+		var dir: Vector2 = [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP][side]
+		var vertical := side >= 2  # top / bottom: lines at a fixed x
+		var lines := int(round((b.size.x if vertical else b.size.y) / T))
+		var steps := int(round((b.size.y if vertical else b.size.x) / T))
+		for li in lines:
+			for k in steps:
+				var idx := k if side % 2 == 0 else steps - 1 - k
+				var c := Vector2.ZERO
+				if vertical:
+					c = Vector2(b.position.x + (li + 0.5) * T, b.position.y + (idx + 0.5) * T)
+				else:
+					c = Vector2(b.position.x + (idx + 0.5) * T, b.position.y + (li + 0.5) * T)
+				var r := t.room_at(c)
+				if r < 0:
+					continue
+				var p := c - dir * (T / 2.0)
+				if r == room:
+					return {"point": p, "dir": dir}
+				var d := p.distance_to(centre)
+				if d < best_d:
+					best_d = d
+					best = {"point": p, "dir": dir}
+				break
+	if best.is_empty():
+		return {"point": t.shield_center, "dir": Vector2.RIGHT}
+	return best
 
 
 # ------------------------------------------------------------ enemy AI (CombatAI::OnLoop)

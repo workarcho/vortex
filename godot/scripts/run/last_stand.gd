@@ -516,17 +516,23 @@ static func _victory(run: RunState) -> void:
 	run.end_run("victory", FtlData.tr_id("gameover_win").replace("\\n", "\n"))
 
 
-## CommandGui::Victory's credit data: the player ship's name (myBlueprint.name) and CrewMemberFactory::GetCrewNames
-## (crew of the player's side that count for victory, factory order; [inferred] = alive, not drones, both ships).
+## CommandGui::Victory's credit data: the player ship's name (myBlueprint.name) and CrewMemberFactory::GetCrewNames:
+## every player-side crew member (iShipId 0, on either ship) whose CountForVictory holds = alive (not dead, not in
+## its death animation) or clone_ready (the clonebay will bring it back); crew drones never count. Dead crew waiting
+## in the clone queue are listed too. No crew left = an empty list: the credits still print `thank_crew` ("And her
+## successful crew:") over an empty line, 1.6.9 has no other text for it (CreditScreen::OnRender).
 static func victory_crew_names(run: RunState) -> Array:
 	var out := []
 	var ships := [run.ship]
 	if run.ship.opponent != null:
 		ships.append(run.ship.opponent)
-	for s in ships:
+	for s: ShipState in ships:
 		for c in s.crew:
-			if c.player_owned and c.is_alive() and not c.is_drone():
+			if c.player_owned and not c.is_drone() and (c.is_alive() or s.clone_ready(c)):
 				out.append(c.display_name())
+	for c in run.ship.clone_queue:
+		if c.player_owned and not c.is_drone() and not c.has_meta("no_clone"):
+			out.append(c.display_name())
 	return out
 
 
