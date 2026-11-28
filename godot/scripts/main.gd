@@ -3368,11 +3368,21 @@ func _touch_split_alerts() -> Rect2:
 	var t := TOUCH_TOPLEFT_SCALE
 	var y0 := roundf((HudLayout.FTL_PULLOUT.y + 49.0) * t + 2)  # FTL_pullout.png 75×49
 	var jump := Rect2(HudLayout.FTL_BASE * t, Vector2(98, 55) * t)
+	# The low-O2 WarningWithLines follows the moved evade / O2 box (TOUCH_EVADE_OFFSET) and ends right of it: where
+	# they meet, the hazard status moves right of its text (moving it down would crowd the TARGET window).
+	var o2w: Array = HudLayout.O2_WARNING
+	var o2c: Vector2 = (o2w[0] + TOUCH_EVADE_OFFSET + o2w[2]) * t
+	var o2_half := maxf(FtlData.ftl_text_width(59, HudDraw.txt("warning_warning")),
+		FtlData.ftl_text_width(59, HudDraw.txt("warning_oxygen"))) / 2.0 * t + 4
+	var o2_rect := Rect2(o2c.x - o2_half, o2c.y, o2_half * 2, (23 + FtlData.ftl_line_height(59) + 3) * t)
+	var hz_x := jump.position.x
+	if Rect2(hz_x, y0, 160 * t, 80 * t).intersects(o2_rect):
+		hz_x = roundf(o2_rect.end.x + 4)
 	var hz := Rect2()
 	if hazard_hud != null and run != null and run.hazard != null:
 		var b := HazardHud.status_bounds(hazard_hud.two_icons())
 		var s := TOUCH_SPLIT_ALERT_SCALE
-		var at := Vector2(jump.position.x, y0).round()
+		var at := Vector2(hz_x, y0).round()
 		hazard_hud.status_xf = Transform2D(0.0, Vector2(s, s), 0.0, at - b.position * s)
 		hz = Rect2(at, b.size * s)
 	# ENGINES CRITICAL: two centred lines drawn from frame (709, 142) + shift (HudLayout.ENGINES_WARNING) ×t.
@@ -4772,6 +4782,10 @@ func _handle_cli() -> void:
 			var ci := int(cv[0]) - 1
 			scheduled.append([float(cv[1]) if cv.size() > 1 else 1.0, func():
 				print("choose-at %d: %s" % [ci + 1, "ok" if run.choose(ci) else "refused"])])
+		elif a.begins_with("--o2="):  # debug: --o2=PCT sets every player room's oxygen (e.g. the low-O2 warning)
+			var env := player_space.ship.env
+			for k in env.oxygen:
+				env.oxygen[k] = float(a.trim_prefix("--o2="))
 		elif a.begins_with("--fire=") or a.begins_with("--breach="):
 			# --fire=me:weapons  /  --breach=me:oxygen
 			var p := a.split("=")[1].split(":")

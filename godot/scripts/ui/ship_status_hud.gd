@@ -179,7 +179,9 @@ func _draw() -> void:
 	if shields_warning():
 		HudDraw.warning_with_lines(self, HudLayout.SHIELDS_WARNING, HudDraw.txt("warning_shields"), _t)
 	if oxygen_warning():
-		HudDraw.warning_with_lines(self, HudLayout.O2_WARNING, HudDraw.txt("warning_oxygen"), _t)
+		var o2w: Array = HudLayout.O2_WARNING.duplicate()
+		o2w[0] = o2w[0] + evade_offset  # follows the evade / O2 box (touch UI: moved)
+		HudDraw.warning_with_lines(self, o2w, HudDraw.txt("warning_oxygen"), _t)
 	Hooks.emit(&"hud_draw.ship_status", self, ship)
 
 
