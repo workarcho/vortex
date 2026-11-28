@@ -3390,7 +3390,12 @@ func _touch_split_alerts() -> Rect2:
 	var o: Vector2 = spec[0] + spec[2]
 	var tw := FtlData.ftl_text_width(59, HudDraw.txt("warning_engine")) * t
 	var cx := hz.position.x - 4 - tw / 2 if hz.has_area() else jump.get_center().x
+	# ENGINES CRITICAL text (o + 23) stays under the low-O2 warning's text where they meet.
 	command_hud.engines_warning_shift = Vector2(roundf(cx / t - o.x), roundf(y0 / t - o.y))
+	# While the low-O2 warning shows and they would meet: only the ENGINES CRITICAL line, right under its text.
+	command_hud.engines_warning_o2_shift = Vector2.ZERO
+	if Rect2(cx - tw / 2, y0, tw, (23 + FtlData.ftl_line_height(59)) * t).intersects(o2_rect):
+		command_hud.engines_warning_o2_shift = Vector2(roundf(cx / t - o.x), roundf((o2_rect.end.y + 2) / t - 23 - o.y))
 	return hz
 
 

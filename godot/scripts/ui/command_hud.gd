@@ -33,6 +33,7 @@ var danger_warning := WarningMessage.new("warning_in_danger", HudLayout.IN_DANGE
 	HudLayout.RED_WARNING)
 ## Touch UI (main.gd `_touch_layout`): the ENGINES CRITICAL warning moved (text only) to clear the hazard status / column.
 var engines_warning_shift := Vector2.ZERO
+var engines_warning_o2_shift := Vector2.ZERO  # touch split: used while the low-O2 warning shows (one line)
 var _eng_warn_t := -1.0  # enginesDown WarningWithLines: s since Start (loops), < 0 = stopped
 ## ShipStatus boardingMessage (`warning_intruders`, loop, flash, sound `warning`): started (sound once) when
 ## ShipManager::IntrudersArrived (a living intruder aboard that is not still materialising), stopped when the
@@ -301,9 +302,12 @@ func _draw_ftl() -> void:
 				spec = [spec[0] + BOSS_ENGINES_SHIFT, spec[1], spec[2]]
 			HudDraw.warning_with_lines(self, spec, HudDraw.txt("warning_engine"), _eng_warn_t)
 		else:  # touch UI, moved off the hazard status / column: the two text lines only (lines would point nowhere)
-			var o: Vector2 = spec[0] + spec[2] + engines_warning_shift
 			var wc := Color(HudLayout.RED_WARNING, HudDraw.flash_alpha(_eng_warn_t))
-			HudDraw.text_with_glow(self, HudDraw.txt("warning_warning"), o, wc)
+			var o2_low := ship.env.average_oxygen() < 25.0 and not String(ship.blueprint.name).contains("ANAEROBIC")
+			var merged := engines_warning_o2_shift != Vector2.ZERO and o2_low
+			var o: Vector2 = spec[0] + spec[2] + (engines_warning_o2_shift if merged else engines_warning_shift)
+			if not merged:  # merged: the O2 warning's "WARNING!" above serves both
+				HudDraw.text_with_glow(self, HudDraw.txt("warning_warning"), o, wc)
 			HudDraw.text_with_glow(self, HudDraw.txt("warning_engine"), o + Vector2(0, 23), wc)
 
 
