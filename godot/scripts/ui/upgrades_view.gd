@@ -33,6 +33,9 @@ func setup(r: RunState, p: InputProfile, s: ShipScreen) -> void:
 	position = Vector2.ZERO
 	size = HudLayout.FRAME
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--upgrade-select=") and p != null and p.is_touch():  # screenshots: a touch-selected box
+			_selected = a.trim_prefix("--upgrade-select=")
 
 
 ## [{id, top, rect}] in absolute coordinates.

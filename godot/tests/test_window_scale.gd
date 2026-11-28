@@ -92,6 +92,32 @@ func _math() -> void:
 	check("symmetric group about the frame centre", WindowScale.centred_group(g, 716.0),
 		Rect2(716 - 676, 83, 1352, 580))
 	near("symmetric fit (phone)", WindowScale.fit(g, vis, 716.0), (1600.0 - 16.0) / 1352.0)
+	# Side column (store / ship screen info box): window centred, column right of it; moved left together when the
+	# column would pass the edge; window + column as one group where even that does not fit.
+	var c := Control.new()
+	add_child(c)
+	var vs := c.get_viewport().get_visible_rect().size
+	var vw := vs.x
+	var wg := Rect2(100, 100, 400, 200)
+	var kk := WindowScale.scale_for(wg, vs, WindowScale.user_target(vs), WindowScale.screen_scale(c), wg.get_center().x)
+	var cw := (vw / 2.0 - WindowScale.MARGIN - wg.size.x * kk / 2.0) / kk - 10.0  # ends 10 frame px inside
+	var col := Rect2(wg.end.x, 100, cw, 200)
+	var canvas := func(x: float) -> float: return (c.get_global_transform_with_canvas() * Vector2(x, 0)).x
+	near("side column fits: the window's scale", WindowScale.apply_side(c, wg, wg.get_center().x, col), kk)
+	check("  the window centred, the column right of it", absf(canvas.call(wg.get_center().x) - vw / 2.0) <= 1.0,
+		true)
+	col.size.x += 20.0  # 10 frame px past the margin
+	WindowScale.apply_side(c, wg, wg.get_center().x, col)
+	check("side column 10 px past: window + column moved left together, the column ends at the margin",
+		[absf(canvas.call(wg.get_center().x) - (vw / 2.0 - 10.0 * kk)) <= 1.5,
+		absf(canvas.call(col.end.x) - (vw - WindowScale.MARGIN)) <= 1.0], [true, true])
+	col.size.x = vw  # cannot fit beside a centred window: the whole group
+	var whole := wg.merge(col)
+	var kw := WindowScale.apply_side(c, wg, wg.get_center().x, col)
+	near("too wide: window + column as one group (its fit)", kw, WindowScale.scale_for(whole, vs,
+		WindowScale.user_target(vs), WindowScale.screen_scale(c)))
+	check("  that group centred", absf(canvas.call(whole.get_center().x) - vw / 2.0) <= 1.0, true)
+	c.free()
 	check("filters: ×1 inherits, integer screen scale nearest, else linear",
 		[WindowScale.filter_for(1.0, 1.5), WindowScale.filter_for(4.0 / 3.0, 1.5), WindowScale.filter_for(1.5, 1.0)],
 		[CanvasItem.TEXTURE_FILTER_PARENT_NODE, CanvasItem.TEXTURE_FILTER_NEAREST, CanvasItem.TEXTURE_FILTER_LINEAR])
@@ -246,7 +272,31 @@ func _scene(mode: String, canvas: Vector2i) -> void:
 	var ev: EquipmentView = ss.equip_view
 	check("ship screen open on equipment", [ss.visible, ev.visible], [true, true])
 	if touch:
-		_placed("ship screen", ss, ss.touch_group(), WindowScale.scale_for(ss.touch_group(), vis, 0.0, screen))
+		var ax := ss.touch_anchor_x()
+		var g0 := ss.touch_group()
+		var ssk := WindowScale.scale_for(g0, vis, 0.0, screen, ax)
+		var side := ShipScreen.touch_info_rect()
+		var off := ceilf(vis.x / 2.0 + (side.end.x - ax) * ssk - (vis.x - WindowScale.MARGIN) - 0.001)
+		if off <= 0.0:  # the window itself centred, the column right of it
+			_placed("ship screen (the window itself centred)", ss, g0, ssk, ax)
+		elif vis.x / 2.0 - (ax - g0.position.x) * ssk - off >= WindowScale.MARGIN:  # phone: moved left just enough
+			near("ship screen (window + column moved left together): the window's scale", ss.scale.x, ssk)
+			check("  the column ends at the canvas margin, the window %d px left of centre" % off,
+				[absf((ss.get_global_transform_with_canvas() * side.end).x - (vis.x - WindowScale.MARGIN)) <= 1.0,
+				absf((ss.get_global_transform_with_canvas() * Vector2(ax, 0)).x - (vis.x / 2.0 - off)) <= 1.5],
+				[true, true])
+		else:  # open Fold: window + column as one group (the old placement)
+			var whole := g0.merge(side)
+			_placed("ship screen (window + column as one group)", ss, whole, WindowScale.scale_for(whole, vis, 0.0,
+				screen))
+		# The info box column right of the window, never over it, on the canvas.
+		var col := ss.touch_info_column()
+		var xf := ss.get_global_transform_with_canvas()
+		check("ship screen: info column not in the group, starts at the window's right edge, on the canvas",
+			[ss.touch_group().end.x, col.position.x, (xf * col.end).x <= vis.x - WindowScale.MARGIN + 0.5],
+			[ShipScreen.P.x + 600 + 2 * WindowFrame.PAD, ShipScreen.P.x + 600, true])
+	else:
+		check("PC: ×1 at the origin", [ss.scale, ss.position], [Vector2.ONE, Vector2.ZERO])
 	var w0 := Vector2i(ShipInventory.WEAPON, 0)
 	var c0 := Vector2i(ShipInventory.CARGO, 0)
 	var item := String(ev.inv().item_at(run, w0).get("name", ""))

@@ -25,28 +25,42 @@ static func title_insert() -> int:
 	return 24 if "\n" in _title() else 0
 
 
+## `compact` (ours: the open Fold's sell box below the store window, EquipmentView.sell_at_bottom): no body text and
+## the art's dark body band (rows COMPACT_CUT) left out, so the box is only the title and the SELL VALUE line.
+const COMPACT_CUT := Vector2i(47, 76)  # rows [47, 76) of the art: the dark body band
+
+
 static func insert_height() -> int:
 	return FtlData.ftl_wrap(52, _body(), TEXT_W).size() * FtlData.ftl_line_height(52) - 13
 
 
-static func height() -> int:
+static func height(compact := false) -> int:
+	if compact:
+		return 122 - (COMPACT_CUT.y - COMPACT_CUT.x) + title_insert()
 	return 122 + title_insert() + insert_height()
 
 
-static func rect(at: Vector2) -> Rect2:
-	return Rect2(at, Vector2(W, height()))
+static func rect(at: Vector2, compact := false) -> Rect2:
+	return Rect2(at, Vector2(W, height(compact)))
 
 
 ## `hot` = selectedImage 1 (an item dragged over the box): select2 art and yellow text. `value` = sellCostText
 ## (the hovered / dragged item's sell value, "" = none): font 0 at (214, 90 + insertHeight) after the baked gear.
-static func draw(ci: CanvasItem, at: Vector2, hot: bool, value: String) -> void:
+## `compact`: see COMPACT_CUT.
+static func draw(ci: CanvasItem, at: Vector2, hot: bool, value: String, compact := false) -> void:
 	var t := FtlData.texture("img/dropbox_sell_%s.png" % ("select2" if hot else "on"))
 	var ti := title_insert()
-	var ih := insert_height()
+	# Compact: rows from COMPACT_CUT.y on move up by the cut; the SELL VALUE line (row 85 + ih) with them.
+	var ih := -(COMPACT_CUT.y - COMPACT_CUT.x) if compact else insert_height()
 	if t:
 		var th := t.get_size().y
 		var slices := [[0.0, 32.0, 0.0, 32.0], [32.0, 1.0, 32.0, ti + 1.0], [33.0, 31.0, 33.0 + ti, 31.0],
 			[64.0, 1.0, 64.0 + ti, ih + 1.0], [65.0, th - 65.0, 65.0 + ti + ih, th - 65.0]]
+		if compact:
+			var a := float(COMPACT_CUT.x)
+			var b := float(COMPACT_CUT.y)
+			slices = [[0.0, 32.0, 0.0, 32.0], [32.0, 1.0, 32.0, ti + 1.0], [33.0, a - 33.0, 33.0 + ti, a - 33.0],
+				[b, th - b, a + ti, th - b]]
 		for s in slices:
 			ci.draw_texture_rect_region(t, Rect2(at + Vector2(0, s[2]), Vector2(W, s[3])), Rect2(0, s[0], W, s[1]))
 	var cx := at.x + W / 2.0
@@ -58,7 +72,7 @@ static func draw(ci: CanvasItem, at: Vector2, hot: bool, value: String) -> void:
 		FtlData.draw_ftl_text(ci, 63, tl[0], Vector2(cx, at.y + 12), COL_TITLE, 1)
 	var col := COL_SELECT if hot else COL_ON
 	var y := at.y + 57 + ti
-	for l in FtlData.ftl_wrap(52, _body(), TEXT_W):
+	for l in ([] if compact else FtlData.ftl_wrap(52, _body(), TEXT_W)):
 		FtlData.draw_ftl_text(ci, 52, l, Vector2(cx, y), col, 1)
 		y += FtlData.ftl_line_height(52)
 	FtlData.draw_ftl_text(ci, 52, FtlData.tr_id("sell_value"), Vector2(at.x + 102, at.y + 85 + ih), col, 1)

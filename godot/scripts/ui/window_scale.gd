@@ -99,9 +99,9 @@ static func filter_for(k: float, screen: float) -> CanvasItem.TextureFilter:
 
 
 ## Scales `c` by `k` and moves it so `group` (its local / frame coordinates) is centred on the visible canvas
-## (horizontally on `anchor_x` when given), whatever its parent's transform (a centred title frame, a CanvasLayer
-## offset).
-static func place(c: Control, group: Rect2, k: float, anchor_x := NAN) -> void:
+## (horizontally on `anchor_x` when given; then moved `shift_x` canvas px), whatever its parent's transform (a centred
+## title frame, a CanvasLayer offset).
+static func place(c: Control, group: Rect2, k: float, anchor_x := NAN, shift_x := 0.0) -> void:
 	if c == null or not c.is_inside_tree():
 		return
 	var vis := c.get_viewport().get_visible_rect().size
@@ -114,6 +114,7 @@ static func place(c: Control, group: Rect2, k: float, anchor_x := NAN) -> void:
 		if right > vis.x:
 			o.x -= ceilf(right - vis.x)
 		o.x = maxf(o.x, -floorf(group.position.x * k))
+	o.x += shift_x  # apply_side: moved left so the info column stays on the canvas
 	var parent_xf := c.get_global_transform_with_canvas() * c.get_transform().affine_inverse()
 	c.scale = Vector2(k, k)
 	c.position = (parent_xf.affine_inverse() * o).round()
@@ -137,3 +138,33 @@ static func reset(c: Control, at := Vector2.ZERO) -> void:
 	c.scale = Vector2.ONE
 	c.position = at
 	c.texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
+
+
+# ---------------------------------------------------------------- side info column (store / ship screen)
+
+## Windows with an info box column right of the window (the store, the ship screen: `col`, frame coordinates, not in
+## `group`) are placed like vanilla where it fits: the scale is chosen for the window's group (centred on
+## `anchor_x`, the window itself), the window centred, the column drawn at the same scale right of it. If the column
+## would pass the canvas' right edge (MARGIN), the window and column are moved left together just enough (the window
+## a little off centre, never overlapped by the column), as long as the group stays on the canvas. Where even that
+## does not fit (the open Fold: the window alone fills most of the width), the old placement: window + column as one
+## group, centred and fitted. Returns k.
+static func apply_side(c: Control, group: Rect2, anchor_x: float, col: Rect2) -> float:
+	if c == null or not c.is_inside_tree():
+		return 1.0
+	var vis := c.get_viewport().get_visible_rect().size
+	var user := user_target(vis)
+	var screen := screen_scale(c)
+	var k := scale_for(group, vis, user, screen, anchor_x)
+	place(c, group, k, anchor_x)
+	var xf := c.get_global_transform_with_canvas()
+	var over := ceilf((xf * col.end).x - (vis.x - MARGIN) - 0.001)
+	if over <= 0.0:
+		return k
+	if (xf * group.position).x - over >= MARGIN:
+		place(c, group, k, anchor_x, -over)
+		return k
+	var whole := group.merge(col)
+	k = scale_for(whole, vis, user, screen)
+	place(c, whole, k)
+	return k

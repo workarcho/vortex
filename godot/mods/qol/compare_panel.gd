@@ -8,10 +8,11 @@ extends Control
 ##   store's ITEMS / REPAIR column (below the SELL tab's sell box / the over-capacity boxes while they show), when that
 ##   spot lies on the visible canvas at the window's scale (phone). The comparison table stays on the right, in the
 ##   info box column (`table_loc`, as on PC). The panel is never part of the window's touch group: the window is
-##   placed exactly as without the mod. Where the left spot is off the canvas (the open Fold: the window + info column
-##   fill the width; not on its SELL tab, where the sell box widens the group), the panel keeps its two slots side by
-##   side just above the window's top-left corner (TOP_AT: the free band above the tabs, over the dimmed HUD); if
-##   that is off the canvas too, it keeps its PC spot.
+##   placed exactly as without the mod. On a tall canvas (the open Fold, GameOptions.HUD_TALL_MIN_H) the slots go side
+##   by side BELOW the window instead, left of its ACCEPT / CLOSE plate, top just under the window's bottom edge
+##   (`bottom_spot`: the free band under the window); on the store's SELL tab, where the sell box takes that spot
+##   (EquipmentView.sell_at_bottom), stacked just left of the sell box. The left spot is the fallback there, the
+##   bottom spot the fallback on the phone; if neither is wholly on the canvas, it keeps its PC spot.
 ## - While the window shows its own info box (hovered / selected / dragged box, the purchase confirmation) the panel
 ##   and the table are hidden and take no input; they come back when it goes away. Exception: while a card is dragged
 ##   (from the store, the equipment, the SELL tab or the panel itself) the slots are shown, drawn on top of that info
@@ -43,9 +44,10 @@ const TITLE_AT_V := Vector2(65, 11)
 const LEFT_GAP := 4.0
 const LEFT_Y := 150.0
 const LEFT_MARGIN := 4.0  # canvas px the touch spots keep from the visible canvas edges
-## Touch fallback: side by side, bottom edge just above the window group's top (ShipScreen.P.y - 25), left-aligned
-## with the window.
-const TOP_AT := Vector2(336, 85 - 25 - 4 - 118)
+## Touch, below the window (open Fold): side by side, the frame's top BOTTOM_GAP px under the window's bottom edge
+## (StoreView.WPOS.y + WSIZE.y), its right edge BOTTOM_GAP px left of the ACCEPT plate (ship screen,
+## ShipScreen.P + DONE_BASE) / the CLOSE plate (store BUY tab, WPOS + CLOSE_BASE) / the sell box (SELL tab: stacked).
+const BOTTOM_GAP := 4.0
 const X_BOX := Rect2(91, 4, 14, 14)  # the clear button, relative to a card
 const X_GROW_TOUCH := 7.0
 const DRAG := 9.0
@@ -165,20 +167,61 @@ func draw_from_host(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
 
 
 
-## PC: the fixed spot; touch: left of the window when that spot is on the canvas (see the header).
+## PC: the fixed spot; touch: left of the window (phone) or below it (tall canvas) when that spot is on the canvas,
+## else the other one, else the PC spot (see the header).
 func place() -> void:
 	vertical = false
 	position = POS
 	if not _touch():
 		size = SIZE
 		return
-	var at := left_spot()
-	if at != Vector2.INF:
+	var tall := host != null and host.is_inside_tree() and \
+		host.get_viewport().get_visible_rect().size.y >= GameOptions.HUD_TALL_MIN_H
+	var left := left_spot()
+	var bottom := bottom_spot()
+	if tall and bottom != Vector2.INF:
+		vertical = _bottom_stacked()
+		position = bottom
+	elif left != Vector2.INF:
 		vertical = true
-		position = at
-	elif _on_canvas(Rect2(TOP_AT, SIZE)):
-		position = TOP_AT
+		position = left
+	elif bottom != Vector2.INF:
+		vertical = _bottom_stacked()
+		position = bottom
 	size = psize()
+
+
+## The SELL tab's sell box sits below the window (open Fold): the bottom spot is then left of it, slots stacked.
+func _sell_box_below() -> EquipmentView:
+	if host is StoreView:
+		var sv := host as StoreView
+		var ev := sv.sell_view as EquipmentView if sv.run != null and sv.run.store_tab == 1 else null
+		if ev != null and ev.sell_at_bottom():
+			return ev
+	return null
+
+
+func _bottom_stacked() -> bool:
+	return _sell_box_below() != null
+
+
+## Touch: the spot below the window, left of its ACCEPT / CLOSE plate (side by side) or left of the sell box below
+## the window (stacked), host coordinates, or Vector2.INF when it is not wholly on the visible canvas at the host's
+## current transform.
+func bottom_spot() -> Vector2:
+	if host == null or not host.is_inside_tree():
+		return Vector2.INF
+	var pad := float(WindowFrame.PAD)
+	var top := StoreView.WPOS.y + StoreView.WSIZE.y + BOTTOM_GAP - pad
+	var sell := _sell_box_below()
+	if sell != null:
+		var at_v := Vector2(sell.sell_rect().position.x - SIZE_V.x, top)  # our input rect ends where it starts
+		return at_v if _on_canvas(Rect2(at_v, SIZE_V)) else Vector2.INF
+	var ship_screen := host is EquipmentView and not (host as EquipmentView).store_mode
+	var plate_x: float = ShipScreen.P.x + ShipScreen.DONE_BASE.x if ship_screen else \
+		StoreView.WPOS.x + StoreView.CLOSE_BASE.x
+	var at := Vector2(plate_x - BOTTOM_GAP + pad - SIZE.x, top)
+	return at if _on_canvas(Rect2(at, SIZE)) else Vector2.INF
 
 
 ## Touch: the left spot (host coordinates) or Vector2.INF when it is not wholly on the visible canvas at the host's

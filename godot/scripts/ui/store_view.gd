@@ -110,8 +110,11 @@ func _sync_confirm() -> void:
 			move_child(confirm, -1)
 
 
-## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the window, the CLOSE plate and the info box
-## column (ShipScreen.touch_base_group: same spot), plus the sell box left of it on the SELL tab.
+## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the window and the CLOSE plate
+## (ShipScreen.touch_base_group: same spot), plus the sell box left of it on the SELL tab (below it on the open
+## Fold), centred on the window itself (`touch_anchor_x`); the info box column right of it is placed apart
+## (`touch_info_column`, WindowScale.apply_side: right of the window; window + column as one group where they do not
+## fit that way).
 func touch_group() -> Rect2:
 	var g := ShipScreen.touch_base_group()
 	if run != null and run.store_tab == 1 and sell_view is EquipmentView:
@@ -119,6 +122,14 @@ func touch_group() -> Rect2:
 		if extra.size != Vector2.ZERO:
 			g = g.merge(extra)
 	return g
+
+
+func touch_anchor_x() -> float:
+	return ShipScreen.touch_window_x()
+
+
+func touch_info_column() -> Rect2:
+	return ShipScreen.touch_info_rect()
 
 
 ## PC: the disabled reason of the hovered box is the mouse tooltip (Weapon/Drone/...StoreBox::MouseMove →

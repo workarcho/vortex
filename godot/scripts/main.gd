@@ -2165,23 +2165,33 @@ func _cli_pointer(a: String) -> void:
 		func(c): return crew_control.roster.find(c)), crew_control.move_highlight().slice(1)])
 
 
-## --equip-drag: press on box `kind:n` of the ship screen's equipment tab and keep the drag going; `over` >= 0 moves
-## the pointer onto box `kind:over` (mid-drag over another slot; sets the CLI pointer like --pointer).
-func _debug_equip_drag(kind: String, n: int, over := -1) -> void:
-	if ship_screen == null or ship_screen.equip_view == null:
-		print("equip drag: no ship screen")
+## --equip-drag: press on box `kind:n` of the ship screen's equipment tab (the store's SELL tab when open) and keep the
+## drag going; `over` = a box index moves the pointer onto box `kind:over` (mid-drag over another slot), "sell" onto
+## the sell box (sets the CLI pointer like --pointer).
+func _debug_equip_drag(kind: String, n: int, over := "") -> void:
+	var ev: EquipmentView = ship_screen.equip_view if ship_screen != null else null
+	if store_view != null and store_view.visible and store_view.sell_view is EquipmentView \
+			and (store_view.sell_view as EquipmentView).visible:
+		ev = store_view.sell_view as EquipmentView
+	if ev == null:
+		print("equip drag: no ship screen / SELL tab")
 		return
 	var kinds := {"weapon": ShipInventory.WEAPON, "drone": ShipInventory.DRONE, "aug": ShipInventory.AUG,
 		"cargo": ShipInventory.CARGO, "over": ShipInventory.OVER, "over_aug": ShipInventory.OVER_AUG}
-	var ev := ship_screen.equip_view
 	var b := Vector2i(int(kinds.get(kind, ShipInventory.WEAPON)), n)
 	var c := ev.box_rect(b).get_center()
 	ev.press(c)
 	ev.motion(c + Vector2(20, 0))
-	if over >= 0:
-		var t := ev.box_rect(Vector2i(b.x, over)).get_center() + Vector2(6, -4)
+	if over != "":
+		var to := ev.sell_rect() if over == "sell" else ev.box_rect(Vector2i(b.x, int(over)))
+		var t := to.get_center() + Vector2(6, -4)
 		ev.motion(t)
 		TooltipService.debug_pointer = ev.get_global_transform() * t
+		# Held there every frame (a real mouse over the preview window would otherwise move the drag).
+		get_tree().process_frame.connect(func():
+			if is_instance_valid(ev) and ev.dragging():
+				ev.motion(t)
+				TooltipService.debug_pointer = ev.get_global_transform() * t)
 	print("equip drag %s:%d: dragging %s" % [kind, n, ev.dragging()])
 
 
@@ -4411,8 +4421,9 @@ func _place_touch_enemy(xf: Transform2D) -> void:
 
 ## Touch UI (wide / tall screens): the 1280×720 windows (event box, maps, store, ship screen, run end, Esc menu,
 ## options) keep their FTL layout, scaled up and centred in the visible canvas (WindowScale: each window's
-## `touch_group`, the maps centred on their frame via `touch_anchor_x`; rules in scripts/ui/window_scale.gd); they
-## hit-test in local coordinates, so their own transform is enough. Runs on every resize / band change and just
+## `touch_group`, the maps / store / ship screen centred on their frame via `touch_anchor_x`, the store / ship screen
+## info box column right of it via `touch_info_column` (WindowScale.apply_side); rules in scripts/ui/window_scale.gd);
+## they hit-test in local coordinates, so their own transform is enough. Runs on every resize / band change and just
 ## before every frame is drawn (frame_pre_draw: the groups follow what the windows show, e.g. the event box height).
 ## The combat HUD keeps its own touch layout (`_touch_layout`); the focus tint covers the whole canvas; the tooltip
 ## box follows the top window's scale. EndBox (sandbox) centres itself on open. PC: never called.
@@ -4437,7 +4448,11 @@ func _touch_center_windows() -> void:
 			continue
 		var ax: float = c.call("touch_anchor_x") if c.has_method("touch_anchor_x") else NAN
 		var auto: float = (c as SectorMapView).touch_scale(vis) if c is SectorMapView else 0.0
-		var k := WindowScale.apply(c, g, ax, auto)
+		var k := 1.0
+		if c.has_method("touch_info_column"):  # store / ship screen: the info box column right of the window
+			k = WindowScale.apply_side(c, g, ax, c.call("touch_info_column"))
+		else:
+			k = WindowScale.apply(c, g, ax, auto)
 		if c.visible:
 			top_k = k
 	TooltipService.window_scale = top_k
@@ -5037,10 +5052,11 @@ func _handle_cli() -> void:
 		elif a.begins_with("--equip-drag="):
 			# --equip-drag=weapon|drone|aug|cargo|over|over_aug:N (0-based box): press on that equipment box of the
 			# open ship screen and hold the drag (screenshots of the drag highlights; pair with --pointer=X,Y).
-			# N>M: then move the pointer over box M of the same kind (e.g. a reorder preview, QoL card drag).
+			# N>M: then move the pointer over box M of the same kind (e.g. a reorder preview, QoL card drag);
+			# N>sell: over the sell box. The store's SELL tab (its equipment view) when it is open.
 			var ep := a.trim_prefix("--equip-drag=").split(":")
 			var nm := (ep[1] if ep.size() > 1 else "0").split(">")
-			scheduled.append([0.2, func(): _debug_equip_drag(ep[0], int(nm[0]), int(nm[1]) if nm.size() > 1 else -1)])
+			scheduled.append([0.2, func(): _debug_equip_drag(ep[0], int(nm[0]), nm[1] if nm.size() > 1 else "")])
 		elif a.begins_with("--swap-weapons="):
 			var p := a.trim_prefix("--swap-weapons=").split(",")
 			weapon_control.swap(int(p[0]) - 1, int(p[1]) - 1)

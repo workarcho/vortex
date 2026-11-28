@@ -1034,13 +1034,35 @@ func _compare_scaled() -> void:
 	push.call(_mb(c, false), c)
 	await _frames()
 	check("scaled store: a tap on a box selects it (touch)", r.store_selected, 3)
-	sv.position = Vector2(-440, 120)  # no room left of the window: above its top-left corner, side by side
+	sv.position = Vector2(-440, -260)  # no room left of the window: below it, left of CLOSE, side by side
 	await _frames()
-	check("scaled store: no room on the left -> above the window's top-left, side by side", [pn.vertical,
-		pn.position], [false, pn.TOP_AT])
-	sv.position = Vector2(-440, 60)  # no room above either: the PC spot
+	var close_x := StoreView.WPOS.x + StoreView.CLOSE_BASE.x
+	var win_bottom := StoreView.WPOS.y + StoreView.WSIZE.y
+	check("scaled store: no room on the left -> below the window, left of CLOSE, side by side", [pn.vertical,
+		pn.position, pn.outer().grow(-WindowFrame.PAD).end.x, pn.outer().grow(-WindowFrame.PAD).position.y],
+		[false, pn.bottom_spot(), close_x - pn.BOTTOM_GAP, win_bottom + pn.BOTTOM_GAP])
+	var bd: Vector2 = to.call(_slot_at(pn, 1))
+	r.store_selected = -1
+	cmp.slots = [{}, {}]
+	var a2: Vector2 = to.call(_store_box(sv, 1))
+	push.call(_mm(a2), a2)
+	push.call(_mb(a2, true), a2)
+	for i in range(1, 6):
+		push.call(_mm(a2.lerp(bd, i / 5.0)), a2.lerp(bd, i / 5.0))
+	push.call(_mb(bd, false), bd)
 	await _frames()
-	check("  no room above either -> the PC spot", [pn.vertical, pn.position], [false, pn.POS])
+	check("  a store card dragged onto the bottom spot's slot 2 is recorded", cmp.names(r)[1], "LASER_HEAVY_1")
+	sv.position = Vector2(-440, 60)  # no room below either: the PC spot
+	await _frames()
+	check("  no room below either -> the PC spot", [pn.vertical, pn.position], [false, pn.POS])
+	get_tree().root.size = Vector2i(1280, 1100)  # tall canvas (open Fold): below the window first
+	sv.scale = Vector2(1.5, 1.5)
+	sv.position = Vector2(0, 0)
+	await _frames()
+	check("tall canvas: below the window although the left spot fits too", [pn.left_spot() != Vector2.INF,
+		pn.vertical, pn.position], [true, false, pn.bottom_spot()])
+	get_tree().root.size = Vector2i(1600, 720)
+	sv.scale = Vector2(1.4, 1.4)
 	r.store_tab = 1  # SELL tab: below the sell box (embedded sell view)
 	var sell := EquipmentView.new()
 	sell.setup(r, sv.profile)
@@ -1050,6 +1072,36 @@ func _compare_scaled() -> void:
 	var sb := sell.sell_rect()
 	check("scaled SELL tab: the slots stacked left, below the sell box", [pn.vertical, pn.outer().position.y >=
 		sb.end.y, pn.outer().end.x <= StoreView.WPOS.x], [true, true, true])
+	check("  phone canvas: the sell box stays left of the window (vanilla), full size", [sell.sell_at_bottom(),
+		sb.end.x <= StoreView.WPOS.x, sb.size.y], [false, true, float(StoreSellBox.height())])
+	# Open Fold: the sell box goes below the window, compact, left of CLOSE; the slots stacked left of it.
+	get_tree().root.size = Vector2i(1280, 1100)
+	sv.scale = Vector2(1.3, 1.3)
+	sv.position = Vector2(-200, 40)
+	await _frames()
+	sb = sell.sell_rect()
+	var win_b := StoreView.WPOS.y + StoreView.WSIZE.y
+	check("tall canvas SELL tab: compact sell box below the window, left of CLOSE", [sell.sell_at_bottom(),
+		sb.position.y, sb.end.x, sb.size.y, StoreSellBox.height(true) < StoreSellBox.height()],
+		[true, win_b + EquipmentView.BOTTOM_GAP, StoreView.WPOS.x + StoreView.CLOSE_BASE.x - EquipmentView.BOTTOM_GAP,
+		float(StoreSellBox.height(true)), true])
+	check("  it no longer widens the window's group to the left", sv.touch_group().position.x,
+		ShipScreen.touch_base_group().position.x)
+	check("  the compare slots stacked left of it (input rect touching, not over it), top aligned", [pn.vertical,
+		pn.outer().end.x, pn.outer().grow(-WindowFrame.PAD).position.y, pn.outer().intersects(sb)],
+		[true, sb.position.x, sb.position.y, false])
+	var w0 := Vector2i(ShipInventory.WEAPON, 0)
+	var sold := String(sell.inv().item_at(r, w0).get("name", ""))
+	var scrap0 := r.ship.scrap
+	var value := sell.inv().sell_value(r, w0)
+	var c0 := sell.box_rect(w0).get_center()
+	sell.press(c0)
+	sell.motion(c0 + Vector2(20, 0))
+	sell.motion(sb.get_center())
+	sell.release(sb.get_center())
+	check("  a card dropped on the bottom sell box is sold (its sell value)", [sold != "",
+		String(sell.inv().item_at(r, w0).get("name", "")) != sold, r.ship.scrap - scrap0], [true, true, value])
+	get_tree().root.size = Vector2i(1600, 720)
 	r.store_tab = 0
 	group("qol_compare", false)
 	sv.queue_free()

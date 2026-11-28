@@ -14,6 +14,7 @@ const P := ShipScreen.P
 const ITEM_BOX := Vector2(109, 76)
 const AUG_BOX := Vector2(235, 40)
 const DROP_AT := Vector2(-275, 100)
+const BOTTOM_GAP := 4.0  # sell_at_bottom: px between the sell box and the window's bottom edge / the CLOSE plate
 const TOUCH_DRAG := 9.0
 const STORE_TAB_BUY_HIT := Rect2(5, 7, 150, 36)
 const STORE_CLOSE := Rect2(468, 470, 103, 32)
@@ -70,6 +71,8 @@ func _process(_d: float) -> void:
 		# lies left of the window), so we cover the whole frame.
 		position = Vector2.ZERO
 		size = HudLayout.FRAME
+		if sell_at_bottom():  # the sell box below the window may pass the frame's bottom edge
+			size.y = maxf(size.y, sell_rect().end.y)
 		var on := run != null and run.mgmt.store_mode(run) and run.over == ""
 		mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 		if on:
@@ -130,13 +133,26 @@ func _sell_lines() -> Array:
 
 
 func sell_rect() -> Rect2:
+	if sell_at_bottom():
+		return StoreSellBox.rect(Vector2(StoreView.WPOS.x + StoreView.CLOSE_BASE.x - BOTTOM_GAP - StoreSellBox.W,
+			StoreView.WPOS.y + StoreView.WSIZE.y + BOTTOM_GAP), true)
 	return StoreSellBox.rect(P + DROP_AT)  # DropBox(isSellBox) geometry (store agent: store_sell_box.gd)
+
+
+## Touch on a tall canvas (the open Fold, GameOptions.HUD_TALL_MIN_H; ours, user request 2026-11-28): the SELL tab's
+## sell box goes BELOW the window, BOTTOM_GAP px under its bottom edge, its right edge BOTTOM_GAP px left of the
+## store's CLOSE plate, so it no longer widens the window's touch group to the left (the SELL tab keeps the BUY tab's
+## window scale), drawn compact (StoreSellBox: title + SELL VALUE line, no body text: 93 high) so the bottom row
+## adds little height. The QoL compare slots then sit stacked left of it. Phone / PC: left of the window, as vanilla.
+func sell_at_bottom() -> bool:
+	return store_mode and profile != null and profile.is_touch() and is_inside_tree() and \
+		get_viewport().get_visible_rect().size.y >= GameOptions.HUD_TALL_MIN_H
 
 
 ## Over-capacity drop boxes at P + (−275, 100); below the sell box in store mode and stacked when both are
 ## active [ours: the exe draws both at the same spot].
 func over_drop_rect(aug: bool) -> Rect2:
-	var y := P.y + DROP_AT.y + (sell_rect().size.y + 10 if store_mode else 0.0)
+	var y := P.y + DROP_AT.y + (sell_rect().size.y + 10 if store_mode and not sell_at_bottom() else 0.0)
 	if aug and inv().over_active:
 		y += _over_height(false) + 10
 	return Rect2(Vector2(P.x + DROP_AT.x, y), Vector2(272, _over_height(aug)))
@@ -348,7 +364,7 @@ func _draw() -> void:
 		var over_sell := drag and sell_rect().has_point(mouse)
 		var has_item := info_box != ShipInventory.NONE and not inv().item_at(run, info_box).is_empty()
 		StoreSellBox.draw(self, sell_rect().position, over_sell, str(inv().sell_value(run, info_box)) if has_item
-			else "")
+			else "", sell_at_bottom())
 	for aug in [false, true]:
 		if (inv().over_aug_active if aug else inv().over_active):
 			var d := over_drop_rect(aug)
