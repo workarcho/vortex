@@ -1074,17 +1074,17 @@ func _compare_scaled() -> void:
 		sb.end.y, pn.outer().end.x <= StoreView.WPOS.x], [true, true, true])
 	check("  phone canvas: the sell box stays left of the window (vanilla), full size", [sell.sell_at_bottom(),
 		sb.end.x <= StoreView.WPOS.x, sb.size.y], [false, true, float(StoreSellBox.height())])
-	# Open Fold: the sell box goes below the window, compact, left of CLOSE; the slots stacked left of it.
+	# Open Fold: the sell box goes below the window (full size), left of CLOSE; the slots stacked left of it.
 	get_tree().root.size = Vector2i(1280, 1100)
 	sv.scale = Vector2(1.3, 1.3)
 	sv.position = Vector2(-200, 40)
 	await _frames()
 	sb = sell.sell_rect()
 	var win_b := StoreView.WPOS.y + StoreView.WSIZE.y
-	check("tall canvas SELL tab: compact sell box below the window, left of CLOSE", [sell.sell_at_bottom(),
-		sb.position.y, sb.end.x, sb.size.y, StoreSellBox.height(true) < StoreSellBox.height()],
+	check("tall canvas SELL tab: the sell box below the window, left of CLOSE", [sell.sell_at_bottom(),
+		sb.position.y, sb.end.x, sb.size.y],
 		[true, win_b + EquipmentView.BOTTOM_GAP, StoreView.WPOS.x + StoreView.CLOSE_BASE.x - EquipmentView.BOTTOM_GAP,
-		float(StoreSellBox.height(true)), true])
+		float(StoreSellBox.height())])
 	check("  it no longer widens the window's group to the left", sv.touch_group().position.x,
 		ShipScreen.touch_base_group().position.x)
 	check("  the compare slots stacked left of it (input rect touching, not over it), top aligned", [pn.vertical,

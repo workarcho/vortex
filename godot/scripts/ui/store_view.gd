@@ -551,6 +551,8 @@ func _draw_info(st: RunStore) -> void:
 		InfoPanels.draw_system(self, loc, d, UpgradeSession.max_level(run.ship, sid),
 			int(UpgradeSession.system_info(sid).start))
 	else:
+		if profile.is_touch():  # ours: kept wholly on the canvas (the phone: a weapon's tip ran off its bottom)
+			loc = ItemInfoBox.fit_canvas(self, loc, d, INFO_H.get(kind, 160))
 		ItemInfoBox.draw(self, loc, d, INFO_H.get(kind, 160))
 	for r in _rects:
 		if int(r[1]) == -23:

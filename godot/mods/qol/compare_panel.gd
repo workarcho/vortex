@@ -13,10 +13,12 @@ extends Control
 ##   (`bottom_spot`: the free band under the window); on the store's SELL tab, where the sell box takes that spot
 ##   (EquipmentView.sell_at_bottom), stacked just left of the sell box. The left spot is the fallback there, the
 ##   bottom spot the fallback on the phone; if neither is wholly on the canvas, it keeps its PC spot.
-## - While the window shows its own info box (hovered / selected / dragged box, the purchase confirmation) the panel
-##   and the table are hidden and take no input; they come back when it goes away. Exception: while a card is dragged
-##   (from the store, the equipment, the SELL tab or the panel itself) the slots are shown, drawn on top of that info
-##   box (`_draw`) with the dragged card, so the drop targets stay visible and usable.
+## - While the window shows its own info box (hovered / selected / dragged box, the purchase confirmation) the table
+##   (and a single card's info box: the same spot) is hidden; so is the panel when it sits in the info box column (PC
+##   spot), taking no input. On touch the left / bottom spots never overlap the info box: the slots always stay (user
+##   request 2026-11-28). Exception: while a card is dragged (from the store, the equipment, the SELL tab or the panel
+##   itself) the slots are shown, drawn on top of that info box (`_draw`) with the dragged card, so the drop targets
+##   stay visible and usable.
 ## - Otherwise the static part (frame, COMPARE title, the two slots) is drawn by the host's draw hook (`draw_base`,
 ##   under the dragged item) and this node draws on top the comparison table (always, with two cards of one kind) or
 ##   the hover / hold info box of a single card.
@@ -155,9 +157,15 @@ func drag_active() -> bool:
 	return not cmp.dragged_for(host).is_empty()
 
 
-## The panel (and the table) are on screen: not while the window shows its own info box, except during a drag.
+## The panel is on screen: not while the window shows its own info box over it (the PC spot, in the info box
+## column), except during a drag. The touch spots left of / below the window never overlap it: always shown.
 func shown() -> bool:
-	return drag_active() or not host_info_shown()
+	return drag_active() or not host_info_shown() or off_column()
+
+
+## Touch: the panel sits left of or below the window, out of the info box column.
+func off_column() -> bool:
+	return _touch() and position != POS
 
 
 ## Host draw hook: the static part under the dragged item, when shown and not dragging (`_draw` draws it then).
@@ -437,7 +445,7 @@ func _draw() -> void:
 	if drag_active():
 		_draw_drag(s)
 		return
-	if not shown():
+	if not shown() or host_info_shown():  # the table / a card's info box share the window's info box spot
 		return
 	var i := slot_at(TooltipService.local_pointer(self))
 	var held := i >= 0 and not (s[i] as Dictionary).is_empty()
@@ -456,6 +464,8 @@ func _draw() -> void:
 	var d := ItemInfoBox.content(kind, String(it2.name), has_sys, ae,
 		{"context": "store" if host is StoreView else "equipment", "owned": owned})
 	if not d.is_empty():
+		if _touch():  # kept wholly on the canvas, like the window's own info boxes
+			loc = ItemInfoBox.fit_canvas(self, loc, d)
 		ItemInfoBox.draw(self, loc, d)
 		drawn_tip = "info"
 

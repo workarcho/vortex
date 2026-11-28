@@ -221,7 +221,7 @@ func _draw_info(id: String) -> void:
 	if id == "reactor":
 		var d := reactor_info(run.ship, ses)
 		if not d.is_empty():
-			ItemInfoBox.draw(self, at, d)
+			ItemInfoBox.draw(self, ItemInfoBox.fit_canvas(self, at, d) if profile.is_touch() else at, d)
 		return
 	# Upgrades: InfoBox::SetSystem(system, tempUpgrade): the per-level table with the bought bars previewed.
 	var s := run.ship.sys(id)

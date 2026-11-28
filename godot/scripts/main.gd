@@ -2167,8 +2167,8 @@ func _cli_pointer(a: String) -> void:
 
 ## --equip-drag: press on box `kind:n` of the ship screen's equipment tab (the store's SELL tab when open) and keep the
 ## drag going; `over` = a box index moves the pointer onto box `kind:over` (mid-drag over another slot), "sell" onto
-## the sell box (sets the CLI pointer like --pointer).
-func _debug_equip_drag(kind: String, n: int, over := "") -> void:
+## the sell box (sets the CLI pointer like --pointer). `tap`: released in place instead (--equip-select).
+func _debug_equip_drag(kind: String, n: int, over := "", tap := false) -> void:
 	var ev: EquipmentView = ship_screen.equip_view if ship_screen != null else null
 	if store_view != null and store_view.visible and store_view.sell_view is EquipmentView \
 			and (store_view.sell_view as EquipmentView).visible:
@@ -2181,6 +2181,10 @@ func _debug_equip_drag(kind: String, n: int, over := "") -> void:
 	var b := Vector2i(int(kinds.get(kind, ShipInventory.WEAPON)), n)
 	var c := ev.box_rect(b).get_center()
 	ev.press(c)
+	if tap:  # --equip-select: released in place
+		ev.release(c)
+		print("equip select %s:%d" % [kind, n])
+		return
 	ev.motion(c + Vector2(20, 0))
 	if over != "":
 		var to := ev.sell_rect() if over == "sell" else ev.box_rect(Vector2i(b.x, int(over)))
@@ -5057,6 +5061,11 @@ func _handle_cli() -> void:
 			var ep := a.trim_prefix("--equip-drag=").split(":")
 			var nm := (ep[1] if ep.size() > 1 else "0").split(">")
 			scheduled.append([0.2, func(): _debug_equip_drag(ep[0], int(nm[0]), nm[1] if nm.size() > 1 else "")])
+		elif a.begins_with("--equip-select="):
+			# --equip-select=weapon|drone|aug|cargo:N: a tap on that equipment box (touch: selects it, info box
+			# shown) on the open ship screen / store SELL tab (screenshots).
+			var es := a.trim_prefix("--equip-select=").split(":")
+			scheduled.append([0.2, func(): _debug_equip_drag(es[0], int(es[1]) if es.size() > 1 else 0, "", true)])
 		elif a.begins_with("--swap-weapons="):
 			var p := a.trim_prefix("--swap-weapons=").split(",")
 			weapon_control.swap(int(p[0]) - 1, int(p[1]) - 1)

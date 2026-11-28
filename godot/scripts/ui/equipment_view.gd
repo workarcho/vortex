@@ -135,15 +135,15 @@ func _sell_lines() -> Array:
 func sell_rect() -> Rect2:
 	if sell_at_bottom():
 		return StoreSellBox.rect(Vector2(StoreView.WPOS.x + StoreView.CLOSE_BASE.x - BOTTOM_GAP - StoreSellBox.W,
-			StoreView.WPOS.y + StoreView.WSIZE.y + BOTTOM_GAP), true)
+			StoreView.WPOS.y + StoreView.WSIZE.y + BOTTOM_GAP))
 	return StoreSellBox.rect(P + DROP_AT)  # DropBox(isSellBox) geometry (store agent: store_sell_box.gd)
 
 
 ## Touch on a tall canvas (the open Fold, GameOptions.HUD_TALL_MIN_H; ours, user request 2026-11-28): the SELL tab's
 ## sell box goes BELOW the window, BOTTOM_GAP px under its bottom edge, its right edge BOTTOM_GAP px left of the
 ## store's CLOSE plate, so it no longer widens the window's touch group to the left (the SELL tab keeps the BUY tab's
-## window scale), drawn compact (StoreSellBox: title + SELL VALUE line, no body text: 93 high) so the bottom row
-## adds little height. The QoL compare slots then sit stacked left of it. Phone / PC: left of the window, as vanilla.
+## window scale ×1.349: the group's width, not its height, limits the scale there). The QoL compare slots then sit
+## stacked left of it. Phone / PC: left of the window, as vanilla.
 func sell_at_bottom() -> bool:
 	return store_mode and profile != null and profile.is_touch() and is_inside_tree() and \
 		get_viewport().get_visible_rect().size.y >= GameOptions.HUD_TALL_MIN_H
@@ -364,7 +364,7 @@ func _draw() -> void:
 		var over_sell := drag and sell_rect().has_point(mouse)
 		var has_item := info_box != ShipInventory.NONE and not inv().item_at(run, info_box).is_empty()
 		StoreSellBox.draw(self, sell_rect().position, over_sell, str(inv().sell_value(run, info_box)) if has_item
-			else "", sell_at_bottom())
+			else "")
 	for aug in [false, true]:
 		if (inv().over_aug_active if aug else inv().over_active):
 			var d := over_drop_rect(aug)
@@ -595,6 +595,8 @@ func _draw_info(b: Vector2i) -> void:
 		"sell_price": inv().sell_value(run, b)}
 	var d := ItemInfoBox.content(String(it.kind), String(it.name), run.ship.sys(sysid) != null, run.engine.ae, ctx)
 	if not d.is_empty():
+		if profile.is_touch():  # ours: kept wholly on the canvas (the phone: a weapon's tip ran off its bottom)
+			at = ItemInfoBox.fit_canvas(self, at, d)
 		ItemInfoBox.draw(self, at, d)
 
 

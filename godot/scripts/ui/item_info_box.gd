@@ -176,6 +176,28 @@ static func tip_rect(loc: Vector2, d: Dictionary) -> Rect2:
 	return Rect2(loc + Vector2(7, 77 + int(DESC_BOX_H.get(String(d.kind), 135))), Vector2(W, h))
 
 
+## Ours (touch): `loc` moved up so the whole box `draw` would draw (primary frame + TIP frame) ends WindowScale.MARGIN
+## canvas px above the visible canvas' bottom edge at `ci`'s transform (the phone: a weapon's tip ran off the
+## canvas), never moving its top above the canvas top margin. Same x. Callers use it on touch only (PC as vanilla).
+static func fit_canvas(ci: CanvasItem, loc: Vector2, d: Dictionary, frame_h := -1, w := W) -> Vector2:
+	if ci == null or not ci.is_inside_tree() or d.is_empty():
+		return loc
+	var base_h := frame_h if frame_h >= 0 else int(FRAME_H.get(String(d.kind), 121))
+	var fh := maxi(base_h, text_height(d, w - 18) + 12)
+	var fr := frame_rect(loc, String(d.kind), fh, w)
+	var bottom := fr.end.y
+	if String(d.get("tip", "")) != "":
+		bottom = maxf(bottom, tip_rect(loc, d).end.y + fh - base_h)
+	var xf := ci.get_global_transform_with_canvas()
+	var k := maxf(xf.get_scale().y, 0.001)
+	var vis := ci.get_viewport().get_visible_rect().size
+	var over := (xf * Vector2(0, bottom)).y - (vis.y - WindowScale.MARGIN)
+	if over <= 0.0:
+		return loc
+	var room := maxf(0.0, (xf * Vector2(0, fr.position.y)).y - WindowScale.MARGIN)
+	return loc - Vector2(0, ceilf(minf(over, room)) / k)
+
+
 static func _height(font: int, t: String, wrap: int) -> int:
 	if t == "":
 		return 0
