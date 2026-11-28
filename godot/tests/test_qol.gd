@@ -1003,6 +1003,15 @@ func _compare_scaled() -> void:
 	sv.scale = Vector2(1.4, 1.4)
 	sv.position = Vector2(-240, -40)
 	await _frames()
+	var group0 := sv.touch_group()
+	check("scaled store (touch): the slots stacked LEFT of the window, clear of it, on the canvas", [pn.vertical,
+		pn.outer().end.x <= StoreView.WPOS.x, pn.outer().intersects(Rect2(StoreView.WPOS, StoreView.WSIZE)),
+		get_viewport().get_visible_rect().encloses(sv.get_global_transform_with_canvas() * pn.outer())],
+		[true, true, false, true])
+	check("  slot 2 under slot 1", [pn.slot_rect(1).position.x, pn.slot_rect(1).position.y > pn.slot_rect(0).end.y],
+		[pn.slot_rect(0).position.x, true])
+	check("  the table stays right of the window (the PC spot), the window group is unchanged", [pn.table_loc(),
+		group0], [Vector2(pn.POS.x, pn.POS.y + pn.SIZE.y - WindowFrame.PAD - 74), ShipScreen.touch_base_group()])
 	var to := func(local: Vector2) -> Vector2: return sv.get_global_transform_with_canvas() * local
 	var push := func(e: InputEventMouse, at: Vector2) -> void:
 		e.position = at
@@ -1025,6 +1034,23 @@ func _compare_scaled() -> void:
 	push.call(_mb(c, false), c)
 	await _frames()
 	check("scaled store: a tap on a box selects it (touch)", r.store_selected, 3)
+	sv.position = Vector2(-440, 120)  # no room left of the window: above its top-left corner, side by side
+	await _frames()
+	check("scaled store: no room on the left -> above the window's top-left, side by side", [pn.vertical,
+		pn.position], [false, pn.TOP_AT])
+	sv.position = Vector2(-440, 60)  # no room above either: the PC spot
+	await _frames()
+	check("  no room above either -> the PC spot", [pn.vertical, pn.position], [false, pn.POS])
+	r.store_tab = 1  # SELL tab: below the sell box (embedded sell view)
+	var sell := EquipmentView.new()
+	sell.setup(r, sv.profile)
+	sv.embed_sell_view(sell)
+	sv.position = Vector2(-80, -130)
+	await _frames()
+	var sb := sell.sell_rect()
+	check("scaled SELL tab: the slots stacked left, below the sell box", [pn.vertical, pn.outer().position.y >=
+		sb.end.y, pn.outer().end.x <= StoreView.WPOS.x], [true, true, true])
+	r.store_tab = 0
 	group("qol_compare", false)
 	sv.queue_free()
 	get_tree().root.size = was

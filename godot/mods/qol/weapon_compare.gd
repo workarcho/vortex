@@ -2,6 +2,7 @@ extends RefCounted
 ## QoL "Weapon compare" (rules/qol_plan.md; hooks: rules/hooks.md). A COMPARE panel (compare_panel.gd) right of
 ## the store window and of the ship screen's equipment tab, in the info box column: two card slots side by side, the
 ## comparison table directly below them.
+## Touch: the slots move left of the window, stacked (compare_panel.gd header); the table stays on the right.
 ##
 ## - Filling a slot: drag a weapon / drone card onto the panel from the equipment tab or the store's SELL tab (weapons,
 ##   drones, cargo; hook `equipment_drop`), or from the store's weapon / drone boxes (hook `store_input`: a press that

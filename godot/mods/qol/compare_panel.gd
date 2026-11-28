@@ -4,6 +4,14 @@ extends Control
 ## the two card slots side by side, the comparison table directly below and touching it (`table_loc`). One fixed
 ## spot on the store's BUY / SELL tabs, the equipment tab, PC and touch, as low as the tallest table allows above the
 ## PC subsystems block (Y_LIMIT).
+## - Touch: the panel (the two drop slots only) moves LEFT of the window, slots stacked (`vertical`), next to the
+##   store's ITEMS / REPAIR column (below the SELL tab's sell box / the over-capacity boxes while they show), when that
+##   spot lies on the visible canvas at the window's scale (phone). The comparison table stays on the right, in the
+##   info box column (`table_loc`, as on PC). The panel is never part of the window's touch group: the window is
+##   placed exactly as without the mod. Where the left spot is off the canvas (the open Fold: the window + info column
+##   fill the width; not on its SELL tab, where the sell box widens the group), the panel keeps its two slots side by
+##   side just above the window's top-left corner (TOP_AT: the free band above the tabs, over the dimmed HUD); if
+##   that is off the canvas too, it keeps its PC spot.
 ## - While the window shows its own info box (hovered / selected / dragged box, the purchase confirmation) the panel
 ##   and the table are hidden and take no input; they come back when it goes away. Exception: while a card is dragged
 ##   (from the store, the equipment, the SELL tab or the panel itself) the slots are shown, drawn on top of that info
@@ -27,6 +35,17 @@ const POS := Vector2(936, Y_LIMIT - MAX_TABLE_H - SIZE.y + 7)  # (936, 173)
 const CARD := Vector2(109, 76)  # EquipmentView.ITEM_BOX
 const SLOT_AT := [Vector2(11, 31), Vector2(126, 31)]  # card slots, relative to the panel
 const TITLE_AT := Vector2(123, 11)  # centre of the title line (font 62), relative to the panel
+## Touch, left of the window: the slots stacked. Right edge LEFT_GAP px left of the window (StoreView.WPOS =
+## ShipScreen.P), top at LEFT_Y (beside the store's ITEMS box, y 155..); below the left drop boxes while they show.
+const SIZE_V := Vector2(131, 202)
+const SLOT_AT_V := [Vector2(11, 31), Vector2(11, 115)]
+const TITLE_AT_V := Vector2(65, 11)
+const LEFT_GAP := 4.0
+const LEFT_Y := 150.0
+const LEFT_MARGIN := 4.0  # canvas px the touch spots keep from the visible canvas edges
+## Touch fallback: side by side, bottom edge just above the window group's top (ShipScreen.P.y - 25), left-aligned
+## with the window.
+const TOP_AT := Vector2(336, 85 - 25 - 4 - 118)
 const X_BOX := Rect2(91, 4, 14, 14)  # the clear button, relative to a card
 const X_GROW_TOUCH := 7.0
 const DRAG := 9.0
@@ -46,13 +65,14 @@ var _at := Vector2.ZERO
 ## Tests: what the last _draw showed: "table", "info" or "" and the dragged card ({kind, name} or {}).
 var drawn_tip := ""
 var drawn_drag := {}
+## Touch: the panel is left of the window, slots stacked (see the header).
+var vertical := false
 
 
 func setup(c: Object, h: Control) -> void:
 	cmp = c
 	host = h
 	name = NODE_NAME
-	size = SIZE
 	place()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
@@ -79,11 +99,51 @@ func _process(_d: float) -> void:
 	if get_index() != host.get_child_count() - 1:
 		host.move_child(self, -1)  # above the store's SELL tab view: our rect gets its input first
 	place()
+	_debug_drag()
 	if not shown():
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if not _dragging:
 			_reset_press()
 	queue_redraw()
+
+
+## Screenshots: `--qol-compare-drag=SLOT` (0 / 1) holds a drag over that slot: the store BUY tab's first weapon /
+## drone box, else the first weapon slot (equipment tab, SELL tab), re-applied every frame.
+func _debug_drag() -> void:
+	var slot := -1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qol-compare-drag="):
+			slot = clampi(a.trim_prefix("--qol-compare-drag=").to_int(), 0, 1)
+	if slot < 0:
+		return
+	var to: Vector2 = position + slot_rect(slot).get_center() + Vector2(6, -4)
+	TooltipService.debug_pointer = host.get_global_transform() * to
+	var ev: EquipmentView = host as EquipmentView
+	if host is StoreView:
+		var sv := host as StoreView
+		if sv.run.store_tab == 1:
+			ev = sv.sell_view as EquipmentView
+		else:
+			if cmp.store_drag.get("active", false):
+				cmp.store_drag.at = to
+				return
+			var pick := {}
+			for e in sv.layout():
+				var it: Dictionary = cmp.store_item(sv, (e[0] as Rect2).get_center())
+				if not it.is_empty() and (pick.is_empty() or (it.kind == "weapon" and pick.kind != "weapon")):
+					pick = it
+			if not pick.is_empty():
+				var r0: Rect2 = pick.rect
+				cmp.store_drag = {"view": sv, "kind": pick.kind, "name": pick.name, "code": pick.code, "start":
+					r0.get_center(), "at": to, "grab": r0.size / 2.0, "active": true}
+			return
+	if ev == null or not ev.is_visible_in_tree():
+		return
+	if ev.drag_source() == ShipInventory.NONE:
+		var c := ev.box_rect(Vector2i(ShipInventory.WEAPON, 0)).get_center()
+		ev.press(c)
+		ev.motion(c + Vector2(20, 0))
+	ev.motion(to)
 
 
 ## A card is being dragged toward this panel: ours, a store box's, or an equipment / SELL tab card.
@@ -105,26 +165,74 @@ func draw_from_host(ci: CanvasItem, pointer: Vector2, drag: Dictionary) -> void:
 
 
 
-## Fixed place (see the header).
+## PC: the fixed spot; touch: left of the window when that spot is on the canvas (see the header).
 func place() -> void:
+	vertical = false
 	position = POS
+	if not _touch():
+		size = SIZE
+		return
+	var at := left_spot()
+	if at != Vector2.INF:
+		vertical = true
+		position = at
+	elif _on_canvas(Rect2(TOP_AT, SIZE)):
+		position = TOP_AT
+	size = psize()
+
+
+## Touch: the left spot (host coordinates) or Vector2.INF when it is not wholly on the visible canvas at the host's
+## current transform (the window scale).
+func left_spot() -> Vector2:
+	if host == null or not host.is_inside_tree():
+		return Vector2.INF
+	var at := Vector2(StoreView.WPOS.x - LEFT_GAP - SIZE_V.x, LEFT_Y)
+	var extra := _left_boxes()
+	if extra.size != Vector2.ZERO and Rect2(at, SIZE_V).intersects(extra.grow(LEFT_GAP)):
+		at.y = extra.end.y + 2.0 * LEFT_GAP
+	return at if _on_canvas(Rect2(at, SIZE_V)) else Vector2.INF
+
+
+## `r` (host coordinates) lies wholly on the visible canvas at the host's current transform.
+func _on_canvas(r: Rect2) -> bool:
+	if host == null or not host.is_inside_tree():
+		return false
+	var c := host.get_global_transform_with_canvas() * r
+	return host.get_viewport().get_visible_rect().grow(-LEFT_MARGIN).encloses(c)
+
+
+## The host's drop boxes left of the window shown now (the SELL tab's sell box, the over-capacity boxes).
+func _left_boxes() -> Rect2:
+	var ev: EquipmentView = host as EquipmentView
+	if host is StoreView:
+		var sv := host as StoreView
+		ev = sv.sell_view as EquipmentView if sv.run != null and sv.run.store_tab == 1 else null
+	return ev.touch_extra() if ev != null and ev.run != null else Rect2()
+
+
+func psize() -> Vector2:
+	return SIZE_V if vertical else SIZE
+
+
+func slot_pos(i: int) -> Vector2:
+	return SLOT_AT_V[i] if vertical else SLOT_AT[i]
 
 
 ## InfoBox location of the comparison table / the one-card info box: its frame (location + (7, 74)) starts at the
-## panel frame's bottom-left corner.
+## PC panel frame's bottom-left corner (the info box column; also on touch when the panel is left of the window).
 func table_loc() -> Vector2:
-	return Vector2(position.x, position.y + SIZE.y - WindowFrame.PAD - 74)
+	return Vector2(POS.x, POS.y + SIZE.y - WindowFrame.PAD - 74)
 
 
 ## The panel rect in host coordinates.
 func outer() -> Rect2:
-	return Rect2(position, SIZE)
+	return Rect2(position, psize())
 
 
 # ---------------------------------------------------------------- geometry (local)
 
 func slot_rect(i: int) -> Rect2:
-	return Rect2(SLOT_AT[i], CARD)
+	return Rect2(slot_pos(i), CARD)
 
 
 func x_rect(i: int) -> Rect2:
@@ -221,8 +329,9 @@ func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary, origin: Varia
 	if r == null:
 		return
 	var s: Array = cmp.slots_for(r)
-	WindowFrame.draw(ci, Rect2(org, SIZE).grow(-WindowFrame.PAD))
-	FtlData.draw_ftl_text(ci, 62, cmp.qol.qt("qol_compare_title"), org + TITLE_AT, COL_TITLE, 1)
+	WindowFrame.draw(ci, Rect2(org, psize()).grow(-WindowFrame.PAD))
+	FtlData.draw_ftl_text(ci, 62, cmp.qol.qt("qol_compare_title"), org + (TITLE_AT_V if vertical else TITLE_AT),
+		COL_TITLE, 1)
 	var dk := String(drag.get("kind", ""))
 	if _dragging and _press >= 0 and not (s[_press] as Dictionary).is_empty():
 		dk = String(s[_press].kind)  # our own card dragged to the other slot
@@ -234,8 +343,8 @@ func draw_base(ci: CanvasItem, pointer: Vector2, drag: Dictionary, origin: Varia
 			if target < 0:
 				target = cmp.auto_slot(r)
 	for i in 2:
-		var hat: Vector2 = position + (SLOT_AT[i] as Vector2)  # host coordinates (hit tests)
-		var at: Vector2 = org + (SLOT_AT[i] as Vector2)  # where it is drawn
+		var hat: Vector2 = position + slot_pos(i)  # host coordinates (hit tests)
+		var at: Vector2 = org + slot_pos(i)  # where it is drawn
 		var it: Dictionary = s[i]
 		var empty := it.is_empty() or (_dragging and i == _press)
 		var kind := String(it.get("kind", "")) if not empty else dk
