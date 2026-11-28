@@ -76,6 +76,15 @@ func _run() -> void:
 				await _case(dev, variant, boss)
 	await _case("phone", "clip", BOSSES[0])
 	await _case("fold", "clip", BOSSES[2])
+	# Split layout: Engi B is drawn no bigger than Engi A in the same place (main.TOUCH_SPLIT_SHIP_LIKE; it fitted
+	# bigger, its hull behind the hull / shield bars).
+	var zooms := {}
+	for ship: String in ["PLAYER_SHIP_CIRCLE", "PLAYER_SHIP_CIRCLE_2"]:
+		MAIN.player_ship_name = ship
+		await _build("fold", "large", BOSSES[0])
+		zooms[ship] = main.touch_ship_zoom
+	check("split: Engi B at Engi A's scale", zooms.PLAYER_SHIP_CIRCLE_2, zooms.PLAYER_SHIP_CIRCLE)
+	MAIN.player_ship_name = "TEST_SHIP_MAX"
 	MAIN.flagship_window_override = ""
 	MAIN.flagship_center_override = ""
 	MAIN.hud_scale_override = 0.0

@@ -2632,6 +2632,7 @@ var touch_ship_zoom := 1.0  # last layout: player ship scale
 var touch_weapon_scale := 1.0  # last layout: weapons column scale
 var _hull_rows_for: Texture2D = null  # hull texture _hull_rows was computed for
 var _hull_rows: Array[Vector2i] = []  # per hull image row: leftmost / rightmost opaque x (-1, -1 = empty row)
+var _sister_geo := {}  # blueprint -> _touch_sister_geo
 
 
 ## Touch UI, tall screens (visible canvas higher than the 720 layout height, e.g. the open Fold ~1280 × 1100): the
@@ -3831,9 +3832,66 @@ func _touch_split_frozen_layout(sub_b: Rect2, ks: float, hud: Array[Rect2], wp: 
 ## canvas height with its rooms (+ TOUCH_ROOM_WALL) clear of every rect in `obst`; among the valid positions (hull
 ## top every TOUCH_FIT_STEP px, exact x intervals) the one whose rooms centre is nearest (right_limit / 2, h / 2)
 ## wins. {origin (the turned view's fixed_origin), zoom} or {} when nothing fits.
+## Split layout: ships drawn no bigger than a sister layout would be in the same place. Engi B
+## (PLAYER_SHIP_CIRCLE_2) is narrower across the turned view than Engi A / C, so the fit grew it past them (×1.875 vs
+## ×1.5 with every system installed) with its rooms right under the top-left block and its hull behind the hull /
+## shield bars (user report 2026-11-28). No general rule singled it out: keeping the hull art clear of that block
+## also moved 21 other ships (19 drawn smaller) and still left B at ×1.75, and ships of other races differ by as much
+## (Rock A ×1.75, Zoltan B ×1.667, Crystal B ×1.333). So B is fitted with Engi A's hull and rooms first (same
+## obstacles) and capped at that scale; a fixed cap would not follow the HUD (no drones column: A gets ×2).
+const TOUCH_SPLIT_SHIP_LIKE := {"PLAYER_SHIP_CIRCLE_2": "PLAYER_SHIP_CIRCLE"}
+
+
 func _touch_fit_ship_rot(right_limit: float, h: float, obst: Array[Rect2]) -> Dictionary:
-	var rows := _touch_hull_rows()
-	var hp := _touch_hull_pos()
+	var cap := INF
+	var like: String = TOUCH_SPLIT_SHIP_LIKE.get(String(player_space.ship.blueprint.get("name", "")), "")
+	if like != "":
+		var sf := _touch_fit_ship_rot_geo(right_limit, h, obst, _touch_sister_geo(like), INF)
+		if not sf.is_empty():
+			cap = sf.zoom
+	return _touch_fit_ship_rot_geo(right_limit, h, obst, {}, cap)
+
+
+## The ship geometry the split fit uses: {rows (hull image rows, _touch_hull_rows), hp (world top-left of the hull
+## image), rooms (world room rects)} of blueprint `bp` as a player ship (cached; TOUCH_SPLIT_SHIP_LIKE).
+func _touch_sister_geo(bp: String) -> Dictionary:
+	if _sister_geo.has(bp):
+		return _sister_geo[bp]
+	var st := ShipState.new(bp, true)
+	var tex := FtlData.texture("img/ship/" + String(st.blueprint.img) + "_base.png")
+	var rows: Array[Vector2i] = []
+	var im := tex.get_image() if tex != null else null
+	if im != null and im.is_compressed():
+		im.decompress()
+	if im == null:
+		var b := st.rooms_bounds()
+		for y in int(b.size.y):
+			rows.append(Vector2i(0, int(b.size.x) - 1))
+	else:
+		var w := im.get_width()
+		for y in im.get_height():
+			var l := 0
+			while l < w and im.get_pixel(l, y).a <= 0.1:
+				l += 1
+			if l == w:
+				rows.append(Vector2i(-1, -1))
+				continue
+			var r := w - 1
+			while im.get_pixel(r, y).a <= 0.1:
+				r -= 1
+			rows.append(Vector2i(l, r))
+	var rooms: Array[Rect2] = []
+	for room in st.layout.rooms:
+		rooms.append(st.room_rect(room.id))
+	var geo := {"rows": rows, "hp": st.hull_position() if im != null else st.rooms_bounds().position, "rooms": rooms}
+	_sister_geo[bp] = geo
+	return geo
+
+
+## _touch_fit_ship_rot for the geometry `geo` ({} = the player ship), scales above `cap` skipped.
+func _touch_fit_ship_rot_geo(right_limit: float, h: float, obst: Array[Rect2], geo: Dictionary, cap: float) -> Dictionary:
+	var rows: Array[Vector2i] = geo.rows if geo.has("rows") else _touch_hull_rows()
+	var hp: Vector2 = geo.hp if geo.has("hp") else _touch_hull_pos()
 	var sh := player_space.ship
 	var lmin := INF
 	var rmax := -INF
@@ -3852,8 +3910,14 @@ func _touch_fit_ship_rot(right_limit: float, h: float, obst: Array[Rect2]) -> Di
 	# Hull image px (u, v) -> canvas P + (v, rmax − u)·z, P = top-left of the turned art's box (u = rmax at its top).
 	var rooms: Array[Rect2] = []
 	var rb := Rect2()
-	for room in sh.layout.rooms:
-		var rr := sh.room_rect(room.id).grow(TOUCH_ROOM_WALL)
+	var world_rooms: Array[Rect2] = []
+	if geo.has("rooms"):
+		world_rooms = geo.rooms
+	else:
+		for room in sh.layout.rooms:
+			world_rooms.append(sh.room_rect(room.id))
+	for wr in world_rooms:
+		var rr := wr.grow(TOUCH_ROOM_WALL)
 		rr.position -= hp
 		var t := Rect2(rr.position.y, rmax - rr.end.x, rr.size.y, rr.size.x)
 		rooms.append(t)
@@ -3861,6 +3925,8 @@ func _touch_fit_ship_rot(right_limit: float, h: float, obst: Array[Rect2]) -> Di
 	var aim := Vector2(right_limit / 2, h / 2)
 	for zv in TOUCH_SHIP_SCALES:
 		var z: float = zv
+		if z > cap + 0.001:
+			continue
 		var x0 := -rfirst * z
 		var x1 := right_limit - (rlast + 1) * z
 		var y1 := h - (rmax - lmin) * z
