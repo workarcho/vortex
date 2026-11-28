@@ -161,8 +161,8 @@ func _draw_escape() -> void:
 		var half := FTL_TIMER * 0.5
 		a = (half - absf(fmod(_ftl_timer, FTL_TIMER) - half)) / half
 	var at := escape_message_pos(touch)
-	if boss and not touch:
-		at = Vector2(frame_rect().get_center().x, frame_rect().position.y - 15)
+	if boss:  # PC: above the boss box; touch ("large" flagship box): under its status block, centred on the box
+		at = Vector2(frame_rect().get_center().x, status_origin().y + 50 if touch else frame_rect().position.y - 15)
 	HudDraw.text_with_glow(self, HudDraw.txt(m[0]), at, Color(HudLayout.RED_WARNING, a))
 
 

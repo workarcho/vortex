@@ -302,6 +302,9 @@ func _run_cli_partb(a: String, p: InputProfile) -> void:
 		p.store_page(int(v))
 	elif a.begins_with("--store-tab="):
 		p.store_tab(int(v))
+	elif a.begins_with("--store-confirm="):  # screenshots only: the system purchase confirm open with text id V
+		if run.store() != null:
+			run.store().pending_confirm = {"section": 0, "box": 0, "text_id": v}
 	elif a == "--sector-map":
 		_debug_close_dialogs()
 		run.jump_to(run.map.exit)
@@ -2251,7 +2254,8 @@ func enemy_origin() -> Vector2:
 ## CombatControl::boss_visual: the flagship gets the large boss TARGET box (PC layout only; the touch layouts keep
 ## the normal box, which their scaling and packing are built around).
 func _enemy_boss_visual() -> bool:
-	return enemy_space != null and enemy_space.ship != null and not single_view 		and input_mode != InputProfile.TOUCH and EnemyWindow.is_boss_ship(enemy_space.ship)
+	return enemy_space != null and enemy_space.ship != null and not single_view 		and EnemyWindow.is_boss_ship(enemy_space.ship) \
+		and (input_mode != InputProfile.TOUCH or _touch_flagship_large())
 
 
 # ------------------------------------------------------------------ touch UI: enlarged TARGET window
@@ -2289,7 +2293,124 @@ func touch_enemy_transform() -> Transform2D:
 	# Tall canvas: the art's bottom on the canvas bottom (bottom-right corner); else centred vertically.
 	var art_top := roundf(h - art.size.y * s) if _touch_tall() else roundf((h - art.size.y * s) / 2)
 	var pos := Vector2(roundf(vis.x - art.end.x * s), art_top - art.position.y * s)
-	return Transform2D(0.0, Vector2(s, s), 0.0, pos - f.position * s)
+	var xf := Transform2D(0.0, Vector2(s, s), 0.0, pos - f.position * s)
+	return _touch_flagship_xf(xf) if _touch_flagship_large() else xf
+
+
+# ------------------------------------------------------------------ touch UI: the Rebel Flagship's TARGET window
+## Touch only (PC keeps the vanilla boss box, `_enemy_boss_visual`). The flagship's rooms (BOSS_1 12 × 10 tiles =
+## 420 × 350 px, all stages with the layout's VERTICAL 100 shift) do not fit the normal TARGET box the touch layouts
+## are built around: rooms were cut off at the bottom / sides (user report 2026-11-28). Variants ([ours]),
+## `--flagship-window=fit|large|clip` (tests: `flagship_window_override`), default TOUCH_FLAGSHIP_WINDOW:
+## - "fit": the normal box at its normal place and scale; the ship is drawn smaller — the box scale × min(1, what
+##   fits), lowered to a clean eighth — with its rooms (+ TOUCH_ROOM_WALL) centred in FLAGSHIP_FIT_AREA (the view
+##   under the status block / info lines and above the system icons, inside the stencil). All layouts.
+## - "large": the vanilla boss box (box_hostiles_boss.png 523 × 598 with CombatControl::boss_visual's offsets for
+##   the ship, status block, info lines and system icons) in the phone column, tall and split layouts: its right and
+##   bottom edges where the normal box's art would be, at the largest TOUCH_ENEMY_SCALES step no taller than that
+##   art, so it grows to the left; the weapons column / drones column and the player ship are packed against its
+##   left edge as usual. The pan layouts (one shared scene) use "fit".
+## - "clip": the old behaviour (normal box and scale, rooms cut off).
+## Room taps / aiming go through Space.to_world (camera zoom + origin), so they follow either variant.
+const TOUCH_FLAGSHIP_WINDOW := "fit"
+const FLAGSHIP_FIT_AREA := Rect2(890, 164, 367, 346)  # frame coordinates (normal box: status ends y 160, icons y 515)
+## Tests: a variant as if `--flagship-window=` were given ("" = the command line / default).
+static var flagship_window_override := ""
+
+
+func _touch_flagship_variant() -> String:
+	if flagship_window_override != "":
+		return flagship_window_override
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--flagship-window="):
+			var v := a.trim_prefix("--flagship-window=")
+			if v in ["fit", "large", "clip"]:
+				return v
+			push_warning("--flagship-window=%s: expected fit|large|clip" % v)
+	return TOUCH_FLAGSHIP_WINDOW
+
+
+## Touch combat against the flagship (any stage), side by side.
+func _touch_flagship() -> bool:
+	return input_mode == InputProfile.TOUCH and not single_view and enemy_space != null \
+		and EnemyWindow.is_boss_ship(enemy_space.ship)
+
+
+## The "large" variant is in use (flagship, a layout that packs around the TARGET box).
+func _touch_flagship_large() -> bool:
+	return _touch_flagship() and _touch_flagship_variant() == "large" \
+		and _touch_layout_kind() in ["band", "tall", "split"]
+
+
+## Frame coordinates of the TARGET box's opaque art in the touch layouts: TOUCH_ENEMY_ART in box_hostiles2.png, or
+## the whole boss box ("large").
+func _touch_art_frame() -> Rect2:
+	if _touch_flagship_large():
+		return HudLayout.ENEMY_FRAME_BOSS
+	return Rect2(HudLayout.ENEMY_FRAME.position + TOUCH_ENEMY_ART.position, TOUCH_ENEMY_ART.size)
+
+
+## Canvas rect of the TARGET art under the frame -> canvas transform `xf`.
+func _touch_art_canvas(xf: Transform2D) -> Rect2:
+	var a := _touch_art_frame()
+	return Rect2(xf * a.position, a.size * xf.get_scale().x)
+
+
+## "large": the boss box transform replacing the normal box transform `xf`: the boss art's bottom-right corner on
+## the normal art's, scale = the largest TOUCH_ENEMY_SCALES step at which it is no taller (sixteenths below ×1).
+func _touch_flagship_xf(xf: Transform2D) -> Transform2D:
+	var s := xf.get_scale().x
+	var max_h := TOUCH_ENEMY_ART.size.y * s
+	var b := HudLayout.ENEMY_FRAME_BOSS
+	var sb := 0.0
+	for c: float in TOUCH_ENEMY_SCALES:
+		if b.size.y * c <= max_h + 0.0001:
+			sb = maxf(sb, c)
+	if sb <= 0.0:
+		sb = maxf(floorf(max_h / b.size.y * 16.0) / 16.0, 0.5)
+	var br := xf * (HudLayout.ENEMY_FRAME.position + TOUCH_ENEMY_ART.end)
+	var pos := (br - b.size * sb).round()
+	return Transform2D(0.0, Vector2(sb, sb), 0.0, pos - b.position * sb)
+
+
+## "fit": {zoom, origin (canvas point of the enemy ship's world origin)} for the TARGET transform `xf`, or {}.
+func _touch_flagship_fit(xf: Transform2D) -> Dictionary:
+	var e := enemy_space.ship
+	var b := e.rooms_bounds().grow(TOUCH_ROOM_WALL)
+	if b.size.x <= 0.0 or b.size.y <= 0.0:
+		return {}
+	var s := xf.get_scale().x
+	var a := FLAGSHIP_FIT_AREA
+	# The corner buttons inside the box (stations / doors; stacked at its right edge when the icon row is long):
+	# the area loses the side (right or bottom) that costs it less, so no room is drawn under a button.
+	if _touch_kind not in ["pan", "phone_pan"] and _touch_enemy_present():
+		var inv := xf.affine_inverse()
+		for r: Rect2 in _touch_station_rects(xf, _touch_station_size(), _touch_station_pairs()):
+			var fr := Rect2(inv * r.position, r.size / s).grow(2.0)
+			if not fr.intersects(a):
+				continue
+			var cut_r := a.end.x - fr.position.x
+			var cut_b := a.end.y - fr.position.y
+			if cut_r * a.size.y <= cut_b * a.size.x:
+				a.size.x -= cut_r
+			else:
+				a.size.y -= cut_b
+	var z := s * minf(1.0, minf(a.size.x / b.size.x, a.size.y / b.size.y))
+	if z < s - 0.0001:
+		var e8 := floorf(z * 8.0 + 0.0001) / 8.0  # clean eighths (sixteenths below ×1)
+		z = e8 if e8 >= 1.0 else maxf(floorf(z * 16.0 + 0.0001) / 16.0, 0.25)
+	return {"zoom": z, "origin": (xf * a.get_center() - b.get_center() * z).round()}
+
+
+## Boss visuals of the TARGET window layers and the enemy view's stencil for the touch variant in use.
+func _touch_sync_enemy_boss(boss: bool) -> void:
+	for w in [enemy_window, enemy_window_back]:
+		if w != null:
+			w.boss = boss
+	var view := ENEMY_VIEW_BOSS if boss else ENEMY_VIEW
+	var frame := HudLayout.ENEMY_FRAME_BOSS if boss else HudLayout.ENEMY_FRAME
+	enemy_space.set_clip_mask(FtlData.texture(ENEMY_MASK_BOSS if boss else ENEMY_MASK),
+		Rect2(view.position - frame.position, view.size))
 
 
 ## Touch UI layout, computed from the visible canvas (recomputed on resize and when what it depends on changes,
@@ -2572,7 +2693,8 @@ func _touch_signature() -> String:
 	return "%s|%s|%d|%s|%d|%d|%s|%s|%s|%.3f|%s" % [get_viewport().get_visible_rect().size, _touch_enemy_present(),
 		crew_control.roster.size(), SystemsBar.layout_signature(sh), lv, sh.reactor_max,
 		drone_panel != null and is_instance_valid(drone_panel), weapon_panel.visible, fold_layout(), _hud_scale(),
-		phone_layout()] + "|" + str(_hud_calibration()) + "|%s" % command_hud.store_shown()
+		phone_layout()] + "|" + str(_hud_calibration()) + "|%s" % command_hud.store_shown() 		+ "|%s" % ((String(enemy_space.ship.blueprint.get("name", "")) + ":" + _touch_flagship_variant())
+			if _touch_flagship() else "")
 
 
 ## An enemy ship is at the beacon and its TARGET window is up: not destroyed (victory), not jumped away
@@ -2627,7 +2749,7 @@ func _touch_intruder_msg() -> void:
 		left = crew_r + g
 	var right := get_viewport().get_visible_rect().size.x - g
 	if _touch_enemy_present() and enemy_window != null and _touch_kind not in ["pan", "phone_pan"]:
-		var art_l := (enemy_window.get_global_transform() * (HudLayout.ENEMY_FRAME.position + TOUCH_ENEMY_ART.position)).x
+		var art_l := (enemy_window.get_global_transform() * _touch_art_frame().position).x
 		if art_l > rb.get_center().x:
 			right = minf(right, art_l - g)
 	var cx := rb.get_center().x
@@ -2725,7 +2847,7 @@ func _touch_layout() -> void:
 	var h := _touch_height()
 	var xf := touch_enemy_transform()
 	_place_touch_enemy(xf)
-	var target_left := (xf * (HudLayout.ENEMY_FRAME.position + TOUCH_ENEMY_ART.position)).x
+	var target_left := _touch_art_canvas(xf).position.x
 	# The column: weapons on top, then (TOUCH_DRONE_GAP lower) the drones column; both right-aligned against the
 	# TARGET art. [panel, local y offset at ×1].
 	var stack := []
@@ -3006,8 +3128,7 @@ func _touch_layout_tall(xf: Transform2D, stack: Array, sub_b: Rect2, sub_h: floa
 	var h := _touch_height()
 	var k := TOUCH_SYSBAR_SCALE
 	var enemy := _touch_enemy_present()
-	var art := Rect2(xf * (HudLayout.ENEMY_FRAME.position + TOUCH_ENEMY_ART.position),
-		TOUCH_ENEMY_ART.size * xf.get_scale().x)
+	var art := _touch_art_canvas(xf)
 	var sub_y := roundf(h - sub_h - TOUCH_SUB_BOTTOM)
 	var free_bottom := (sub_y if sub_h > 0 else h) - TOUCH_TALL_GAP  # column bottom limit without the TARGET window
 	# No enemy: the stations stay in the (hidden) TARGET window's corner; the column ends above them.
@@ -3452,10 +3573,12 @@ func _touch_layout_split(sub_b: Rect2, sub_h: float, hud: Array[Rect2]) -> void:
 			pa1[p] = (r.pa[p] as Vector2).round()
 		best = {"z": 0.0, "s": 1.0, "c": r.c, "mode": r.mode, "art": Rect2(Vector2(vis.x - aw1.x, r.art_top), aw1),
 			"pa": pa1, "blocks": sub_rects, "pause": _touch_pause_rect(hud, sub_rects, vis.x, h), "fit": {}}
+	if _touch_flagship_large() and enemy:
+		best = _touch_split_flagship(best, hud, h)
 	var s: float = best.s
 	var c: float = best.c
 	var art: Rect2 = best.art
-	var xf := _touch_split_xf(art, s)
+	var xf: Transform2D = best.xf if best.has("xf") else _touch_split_xf(art, s)
 	_place_touch_enemy(xf)
 	_touch_pause_at = best.pause  # (ENGINES CRITICAL: placed by _touch_split_alerts)
 	player_space.fixed_rotation = PI / 2
@@ -3510,6 +3633,50 @@ const TOUCH_SPLIT_FROZEN := {
 func _touch_split_xf(art: Rect2, s: float) -> Transform2D:
 	return Transform2D(0.0, Vector2(s, s), 0.0, art.position - TOUCH_ENEMY_ART.position * s
 		- HudLayout.ENEMY_FRAME.position * s)
+
+
+## Split layout, "large" flagship TARGET (_touch_flagship_xf): the split placement `best` (normal box) turned into
+## the boss box grown to the left from the normal art's bottom-right corner; pieces it would cover (drones column /
+## its reserved slot, PAUSE + CANCEL) move left by as much, and the player ship is fitted again.
+func _touch_split_flagship(best: Dictionary, hud: Array[Rect2], h: float) -> Dictionary:
+	var g := TOUCH_SPLIT_GAP
+	var art: Rect2 = best.art
+	var xf := _touch_flagship_xf(_touch_split_xf(art, best.s))
+	var ab := _touch_art_canvas(xf)
+	var dx := art.position.x - ab.position.x
+	var out := best.duplicate()
+	out.xf = xf
+	out.s = xf.get_scale().x
+	out.art = ab
+	var blocks: Array[Rect2] = []
+	for r: Rect2 in best.blocks:
+		if r == art:
+			blocks.append(ab)
+		elif r.intersects(ab):
+			blocks.append(Rect2(r.position - Vector2(dx, 0), r.size))
+		else:
+			blocks.append(r)
+	var pa := {}
+	for p: Control in best.pa:
+		var at: Vector2 = best.pa[p]
+		var u := _touch_split_unit(p)
+		var ur := Rect2(at + u.position * float(best.c), u.size * float(best.c))
+		pa[p] = at - Vector2(dx, 0) if ur.intersects(ab) else at
+	var pr: Rect2 = best.pause
+	if pr.has_area():
+		for r: Rect2 in blocks:
+			if pr.intersects(r.grow(g)):
+				pr.position.x = minf(pr.position.x, r.position.x - g - pr.size.x)
+	var obst: Array[Rect2] = hud.duplicate()
+	obst.append(pr)
+	obst.append_array(blocks)
+	var fit := _touch_fit_ship_rot(ab.position.x - g, h, obst)
+	out.blocks = blocks
+	out.pa = pa
+	out.pause = pr
+	out.fit = fit
+	out.z = fit.get("zoom", 0.0)
+	return out
 
 
 func _touch_split_frozen() -> bool:
@@ -3734,9 +3901,8 @@ func _touch_toggle_at(sub_at: Vector2, sub_b: Rect2) -> Vector2:
 ## Phone column layout: `b` = TOUCH_BAND_BUTTON and `pairs` 2: the doors buttons right above them (one more row
 ## side by side, else two more in the stack): [save, return, close doors, open doors].
 func _touch_station_rects(xf: Transform2D, b := TOUCH_STATION_SIZE, pairs := 1) -> Array:
-	var f := HudLayout.ENEMY_FRAME.position
 	var g := TOUCH_STATION_GAP
-	var art_br := xf * (f + TOUCH_ENEMY_ART.end)
+	var art_br := xf * _touch_art_frame().end
 	var right := art_br.x - TOUCH_STATION_PAD
 	var bottom := art_br.y - TOUCH_STATION_PAD
 	var boxes: Array = enemy_window.system_boxes() if enemy_window != null and _touch_enemy_present() else []
@@ -3753,7 +3919,8 @@ func _touch_station_rects(xf: Transform2D, b := TOUCH_STATION_SIZE, pairs := 1) 
 			out.append_array([Rect2(right - 2 * b - g, y, b, b), Rect2(right - b, y, b, b)])
 		return out
 	if right - b < icons_r + g:
-		bottom = (xf * Vector2(0, HudLayout.ENEMY_SYSTEMS.y - HudLayout.POWER_PITCH * lvl - 24.0)).y - g
+		var sys_y := HudLayout.ENEMY_SYSTEMS_BOSS.y if enemy_window.boss else HudLayout.ENEMY_SYSTEMS.y
+		bottom = (xf * Vector2(0, sys_y - HudLayout.POWER_PITCH * lvl - 24.0)).y - g
 	# One column at the right edge, pairs from the bottom up, each pair's first button above its second.
 	for p in pairs:
 		var y := bottom - (2 * p + 1) * b - 2 * p * g
@@ -4037,15 +4204,25 @@ func _touch_fit_ship(blocks: Array[Rect2], right_limit: float, h: float, hud: Ar
 ## Touch UI: applies the TARGET transform to the window layers and the enemy space (camera zoom = scale).
 func _place_touch_enemy(xf: Transform2D) -> void:
 	var s := xf.get_scale().x
+	var large := _touch_flagship_large()
+	_touch_sync_enemy_boss(large)
 	for w in [enemy_window, enemy_window_back]:
 		# Explicit frame size: the back layer can end up 0 × 0, and a moved 0-size Control is culled (not drawn).
 		w.size = HudLayout.FRAME
 		w.position = xf.origin
 		w.scale = Vector2(s, s)
-	var view_pos := (xf * ENEMY_VIEW.position).round()
+	var view := ENEMY_VIEW_BOSS if large else ENEMY_VIEW
+	var view_pos := (xf * view.position).round()
 	enemy_space.position = view_pos
-	enemy_space.size = (ENEMY_VIEW.size * s).round()
-	enemy_space.set_fixed_origin(xf * enemy_origin() - view_pos, s)
+	enemy_space.size = (view.size * s).round()
+	var origin := xf * enemy_origin()
+	var zoom := s
+	if _touch_flagship() and not large and _touch_flagship_variant() != "clip":  # "fit" (pan layouts too)
+		var fit := _touch_flagship_fit(xf)
+		if not fit.is_empty():
+			origin = fit.origin
+			zoom = fit.zoom
+	enemy_space.set_fixed_origin(origin - view_pos, zoom)
 
 
 ## Touch UI (wide / tall screens): the 1280×720 windows (event box, maps, store, ship screen, run end, Esc menu,
@@ -4586,11 +4763,15 @@ func _handle_cli() -> void:
 			var ship := enemy_space.ship if p[0] == "enemy" else player_space.ship
 			_set_system_power(ship, p[1], int(p[2]))
 		elif a.begins_with("--cloak=") or a.begins_with("--battery="):
-			# --cloak=me|enemy[@S]  /  --battery=me|enemy[@S]
+			# --cloak=me|enemy[@S]  /  --battery=me|enemy[@S]; --cloak=me-off|enemy-off[@S]: decloak (screenshots)
 			var is_cloak := a.begins_with("--cloak=")
 			var v := a.split("=")[1].split("@")
-			var ship := enemy_space.ship if v[0] == "enemy" else player_space.ship
+			var ship := enemy_space.ship if v[0].begins_with("enemy") else player_space.ship
 			var act := func():
+				if is_cloak and v[0].ends_with("-off"):
+					CloakRule.turn_off(ship)
+					print("cloak %s: off" % ship.blueprint.name)
+					return
 				var ok := CloakRule.turn_on(ship) if is_cloak else BatteryRule.turn_on(ship)
 				print("%s %s: %s" % ["cloak" if is_cloak else "battery", ship.blueprint.name,
 					"on" if ok else "refused"])

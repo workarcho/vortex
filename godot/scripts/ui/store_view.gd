@@ -5,7 +5,8 @@ extends Control
 ## `store_buy_main.png` + SELL tab button, column titles, section headings, the bottom-left hull display, page tabs
 ## (one 237×31 image top-right, only with > 2 sections), equipment boxes (weapon / drone icon, 2× crew portrait, name
 ## in the dark bar font 6→9, price font 0), row boxes (system icon, title font 14, price font 0), item and repair
-## boxes, the 323-wide info box right of the window, the CLOSE text button and the system confirmation.
+## boxes, the 323-wide info box right of the window, the CLOSE text button and the system confirmation (a
+## ConfirmWindow child, as the exe's `confirmDialog`).
 ## Presentation only: gestures go to the InputProfile (PC hover = info, click = buy; touch: first tap selects and
 ## shows the info, a second tap on the selected box buys — no BUY button, as in the exe).
 ##
@@ -27,7 +28,6 @@ const PAGE_POS := Vector2(352, 11)  # one 237×31 image
 const PAGE_HIT := [Rect2(352, 11, 118, 32), Rect2(470, 11, 118, 32)]  # left half = page 1, right half = page 2
 const SELL_TAB := Rect2(168, 7, 159, 36)  # buy_sell_* image at (163, 0) 179×46 (shown on BUY)
 const BUY_TAB := Rect2(5, 7, 150, 36)  # sell_buy_* image at (0, 0) 170×46 (shown on SELL)
-const CONFIRM := Rect2(440, 260, 400, 150)
 const COL_ON := Color8(235, 245, 229)  # COLOR_BUTTON_ON
 const COL_TEXT := Color8(25, 49, 51)  # COLOR_BUTTON_TEXT
 const COL_OFF := Color8(164, 171, 160)  # COLOR_BUTTON_OFF
@@ -45,6 +45,9 @@ var _rects: Array = []  # [Rect2, code]
 var _hover := -1
 var _press := -2
 var debug_pointer := Vector2.INF  # --store-pointer=X,Y (screenshots): pushed as a mouse motion every frame
+## Store::confirmDialog: Store::MouseClick → ConfirmWindow::SetText(GetConfirmText, min width 300, autoCenter, yes /
+## no defaults) + Open. Drawn in our frame coordinates, so on touch it follows the store's window scale.
+var confirm: ConfirmWindow
 
 
 func setup(r: RunState, p: InputProfile) -> void:
@@ -54,6 +57,10 @@ func setup(r: RunState, p: InputProfile) -> void:
 	size = HudLayout.FRAME
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	if confirm == null:
+		confirm = ConfirmWindow.new("", 300)
+		confirm.visible = false
+		add_child(confirm)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--store-pointer="):  # screenshots: simulated mouse position (hover states, SELL tab too)
 			var xy := a.trim_prefix("--store-pointer=").split(",")
@@ -77,6 +84,7 @@ func _process(_d: float) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP if visible else Control.MOUSE_FILTER_IGNORE
 	if sell_view:
 		sell_view.visible = visible and run.store_tab == 1
+	_sync_confirm()
 	if visible and debug_pointer != Vector2.INF:  # screenshots: a simulated mouse position (hover states)
 		var ev := InputEventMouseMotion.new()
 		ev.position = debug_pointer
@@ -87,6 +95,19 @@ func _process(_d: float) -> void:
 			TooltipService.debug_pointer = debug_pointer
 		_tooltip()
 		queue_redraw()
+
+
+## Shows / hides the confirm window with the pending system purchase (kept above an embedded sell view).
+func _sync_confirm() -> void:
+	if confirm == null:
+		return
+	var st := run.store() if run != null else null
+	var on := visible and st != null and not st.pending_confirm.is_empty()
+	confirm.visible = on
+	if on:
+		confirm.text_id = String(st.pending_confirm.text_id)
+		if confirm.get_index() != get_child_count() - 1:
+			move_child(confirm, -1)
 
 
 ## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the window, the CLOSE plate and the info box
@@ -133,8 +154,11 @@ func layout() -> Array:
 	if st == null:
 		return out
 	if not st.pending_confirm.is_empty():
-		out.append([Rect2(CONFIRM.position + Vector2(40, 100), Vector2(120, 36)), -21])
-		out.append([Rect2(CONFIRM.position + Vector2(240, 100), Vector2(120, 36)), -22])
+		if confirm != null:
+			confirm.text_id = String(st.pending_confirm.text_id)
+			var br := confirm.button_rects()  # ConfirmWindow at our origin: its coordinates are ours
+			out.append([br[0], -21])
+			out.append([br[1], -22])
 		return out
 	out.append([_w(CLOSE_RECT), -10])
 	if run.store_tab == 1:
@@ -543,18 +567,7 @@ func _reason_text(key: String) -> String:
 	return t if t != key else key.replace("_", " ")
 
 
-func _draw_confirm(st: RunStore) -> void:
-	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.5))  # store drawn at (0.5, 0.5, 0.5) behind the dialog
-	WindowFrame.draw(self, CONFIRM)
-	var lines := FtlData.ftl_wrap(10, FtlData.tr_id(String(st.pending_confirm.text_id)), int(CONFIRM.size.x) - 30)
-	var y := CONFIRM.position.y + 14
-	for l in lines:
-		FtlData.draw_ftl_text(self, 10, l, Vector2(CONFIRM.position.x + 15, y), COL_ON)
-		y += 18
-	for r in _rects:
-		if int(r[1]) == -21 or int(r[1]) == -22:
-			var br: Rect2 = r[0]
-			draw_rect(br, Color8(20, 30, 36, 240))
-			draw_rect(br, COL_SELECT if _hover == int(r[1]) else COL_ON, false, 2.0)
-			FtlData.draw_ftl_text(self, 62, FtlData.tr_id("yes" if int(r[1]) == -21 else "no"), br.get_center() -
-				Vector2(0, 10), COL_SELECT, 1)
+## Store::OnRender: the store under GL_SetColorTint (0.5, 0.5, 0.5) while confirming; the ConfirmWindow child
+## (`confirm`) draws itself untinted on top.
+func _draw_confirm(_st: RunStore) -> void:
+	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.5))

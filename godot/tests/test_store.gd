@@ -270,6 +270,19 @@ func _run() -> void:
 		lay[int(e[1])] = e[0]
 	check("sell hook: embedded view at W, our sell rows off", [hook.get_parent() == sv, hook.position, lay.has(200)],
 		[true, StoreView.WPOS, false])
+	# System purchase confirm: the exe's Store::confirmDialog, a ConfirmWindow (min width 300, autoCenter) child.
+	tp.store_tab(0)
+	sv_st.pending_confirm = {"section": 0, "box": 1, "text_id": "confirm_buy_last_system"}
+	lay = {}
+	for e in sv.layout():
+		lay[int(e[1])] = e[0]
+	var cw: ConfirmWindow = sv.confirm
+	cw.text_id = "confirm_buy_last_system"
+	check("confirm: a ConfirmWindow child, min width 300, autoCenter", [cw != null and cw.get_parent() == sv,
+		cw.min_width, cw.window_pos().x == int((1280 - cw.window_width()) / 2.0)], [true, 300, true])
+	check("confirm: only YES / NO clickable, at the window's buttons", [lay.keys().size(), lay.get(-21), lay.get(-22)],
+		[2, cw.button_rects()[0], cw.button_rects()[1]])
+	sv_st.pending_confirm = {}
 	sv.free()
 
 	# --- generated on the first visit, kept on the beacon

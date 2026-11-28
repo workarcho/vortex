@@ -269,7 +269,8 @@ func _draw_player_hull(ci: Control, ship: ShipState) -> void:
 func _draw_enemy_hull(ci: Control, enemy: ShipState) -> void:
 	var t := hull_text(enemy)
 	if t != "":  # on the TARGET header line, right-aligned to the window's inner edge
-		HudDraw.text(ci, 62, t, HudLayout.ENEMY_STATUS + Vector2(258, -36), Color.WHITE, 2)
+		var o: Vector2 = ci.status_origin() if ci is EnemyWindow else HudLayout.ENEMY_STATUS  # (the boss box: its own)
+		HudDraw.text(ci, 62, t, o + Vector2(258, -36), Color.WHITE, 2)
 
 
 func _hull_fraction(frac: float, ship: ShipState, where: String) -> Variant:
