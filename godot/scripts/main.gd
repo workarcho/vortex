@@ -2305,17 +2305,38 @@ func touch_enemy_transform() -> Transform2D:
 ## - "fit": the normal box at its normal place and scale; the ship is drawn smaller — the box scale × min(1, what
 ##   fits), lowered to a clean eighth — with its rooms (+ TOUCH_ROOM_WALL) centred in FLAGSHIP_FIT_AREA (the view
 ##   under the status block / info lines and above the system icons, inside the stencil). All layouts.
-## - "large": the vanilla boss box (box_hostiles_boss.png 523 × 598 with CombatControl::boss_visual's offsets for
-##   the ship, status block, info lines and system icons) in the phone column, tall and split layouts: its right and
-##   bottom edges where the normal box's art would be, at the largest TOUCH_ENEMY_SCALES step no taller than that
-##   art, so it grows to the left; the weapons column / drones column and the player ship are packed against its
-##   left edge as usual. The pan layouts (one shared scene) use "fit".
+## - "large" (default, user choice 2026-11-28): the vanilla boss box (box_hostiles_boss.png 523 × 598 with
+##   CombatControl::boss_visual's offsets for the status block, info lines and system icons) in the phone column,
+##   tall and split layouts: its right and bottom edges where the normal box's art would be, at the largest
+##   TOUCH_ENEMY_SCALES step no taller than that art, so it grows to the left; the weapons column / drones column and
+##   the player ship are packed against its left edge. Phone column: the column may start under the top buttons with
+##   PAUSE + CANCEL stacked beside its foot ("beside" mode, _touch_layout_band); split: PAUSE + CANCEL glued to the
+##   box (_touch_split_flagship). The ship: TOUCH_FLAGSHIP_CENTER. The pan layouts (one shared scene) use "fit".
 ## - "clip": the old behaviour (normal box and scale, rooms cut off).
 ## Room taps / aiming go through Space.to_world (camera zoom + origin), so they follow either variant.
-const TOUCH_FLAGSHIP_WINDOW := "fit"
+const TOUCH_FLAGSHIP_WINDOW := "large"  # (was "fit" until the user picked the large box)
 const FLAGSHIP_FIT_AREA := Rect2(890, 164, 367, 346)  # frame coordinates (normal box: status ends y 160, icons y 515)
 ## Tests: a variant as if `--flagship-window=` were given ("" = the command line / default).
 static var flagship_window_override := ""
+## "large": where the ship sits in the boss box, `--flagship-center=rooms|model` (tests: `flagship_center_override`),
+## default TOUCH_FLAGSHIP_CENTER. rooms = the vanilla boss target (rooms box centred at x 261 + 8 of the box, top at
+## y 120); model = the hull image centred in FLAGSHIP_LARGE_AREA (the boss view under the status block, above the
+## system icons).
+const TOUCH_FLAGSHIP_CENTER := "model"
+const FLAGSHIP_LARGE_AREA := Rect2(760, 120, 507, 418)  # frame coordinates (boss box: status ~y 47..115, icons y 542)
+static var flagship_center_override := ""
+
+
+func _touch_flagship_center() -> String:
+	if flagship_center_override != "":
+		return flagship_center_override
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--flagship-center="):
+			var v := a.trim_prefix("--flagship-center=")
+			if v in ["rooms", "model"]:
+				return v
+			push_warning("--flagship-center=%s: expected rooms|model" % v)
+	return TOUCH_FLAGSHIP_CENTER
 
 
 func _touch_flagship_variant() -> String:
@@ -2949,16 +2970,31 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 		for r: Rect2 in rp:
 			row_right = maxf(row_right, r.end.x)
 		var cands := []
-		for c in scales:  # largest first
+		# "large" flagship box: the column's left edge also clears the menu button's solid art (x 7..47 of 55) - the
+		# box pushes the column that far left - and a fourth mode, "beside": PAUSE + CANCEL stacked left of the
+		# column's foot, the column down to the layout bottom (user feedback 2026-11-28: keep the column big).
+		var large := _touch_flagship_large()
+		var top_clear := TOUCH_TOP_BUTTONS.end.x
+		if large:
+			top_clear = maxf(top_clear, (command_hud.menu_rect().position.x + 47.0) * TOUCH_TOPLEFT_SCALE
+				+ TOUCH_PAUSE_GAP)
+		var tries: Array = scales
+		if large and scales == TOUCH_BAND_COLUMN_SCALES:  # (+ ×1.375: the step that still fits beside PAUSE)
+			tries = scales.duplicate()
+			tries.append(1.375)
+			tries.sort()
+			tries.reverse()
+		for c in tries:  # largest first
 			var pick := {}
-			for mode in ["row", "row_stacked", "under"]:
+			for mode in (["row", "row_stacked", "under", "beside"] if large else ["row", "row_stacked", "under"]):
 				# Narrow canvases (fold cover): a column reaching left over the FTL / ship / menu buttons starts under them.
-				var top := TOUCH_COL_TOP if col_right - stack_w * c >= TOUCH_TOP_BUTTONS.end.x else TOUCH_TOP_BUTTONS.end.y
+				var top := TOUCH_COL_TOP if col_right - stack_w * c >= top_clear else TOUCH_TOP_BUTTONS.end.y
 				var stacked: bool = mode == "row_stacked"
 				var under: bool = mode == "under"
+				var beside: bool = mode == "beside"  # (column to the bottom)
 				# Height: the stack at c above PAUSE (stacked: CANCEL too), or above the subsystems ("under").
 				var below := TOUCH_DRONE_GAP + sub_h if under and sub_h > 0 else \
-					bs.y * (2 if stacked else 1) + (pgap if stacked else 0.0) + TOUCH_PAUSE_GAP
+					(0.0 if beside else bs.y * (2 if stacked else 1) + (pgap if stacked else 0.0) + TOUCH_PAUSE_GAP)
 				var hfit := floorf((h - top - below) / maxf(stack_h + (TOUCH_DRONE_GAP if under else 0.0), 1.0)
 					/ TOUCH_ENEMY_STEP + 0.01) * TOUCH_ENEMY_STEP
 				var c2 := maxf(minf(1.0, c), minf(c, hfit))  # (a calibrated scale under 1 is kept)
@@ -2972,7 +3008,13 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 				hud2.append_array(corner)
 				var sa := row_sub
 				var pr := Rect2()
-				if not under:
+				if beside:
+					var ph2 := bs.y * 2 + pgap
+					pr = Rect2(roundf(col_right - cw - TOUCH_PAUSE_GAP - bs.x), h - ph2, bs.x, ph2)
+					if pr.position.x < row_right + TOUCH_PAUSE_GAP:
+						continue  # PAUSE would meet the bottom row
+					hud2.append_array(rp)
+				elif not under:
 					if sub_h > 0 and row_right + TOUCH_PAUSE_GAP > col_right - cw:
 						continue  # the row reaches the column
 					# PAUSE centred under the column, its right edge not past the column's (the TARGET art).
@@ -2989,6 +3031,14 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 					pr = _touch_pause_rect(hud + corner, blocks, col_right, h)
 				hud2.append(pr)
 				var f2 := _touch_fit_ship(blocks, tl, h, hud2, zmax, inside)
+				if large:  # every mode competes: the bigger column, then the bigger ship
+					# (equal: the subsystems stay in the bottom row — "beside", then the row modes — before "under")
+					if not f2.is_empty() and (pick.is_empty() or c2 > float(pick.cs) + 0.001 or (absf(c2 - float(pick.cs))
+							<= 0.001 and (float(f2.zoom) > float(pick.fit.zoom) + 0.001 or (absf(float(f2.zoom)
+							- float(pick.fit.zoom)) <= 0.001 and beside and not pick.get("beside", false))))):
+						pick = {"fit": f2, "cs": c2, "col_top": top, "pause": pr, "sub_at": sa, "row": not under,
+							"beside": beside}
+					continue
 				if f2.is_empty():
 					break
 				pick = {"fit": f2, "cs": c2, "col_top": top, "pause": pr, "sub_at": sa, "row": not under}
@@ -3004,6 +3054,25 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 		var best := {}
 		var bz := 0.0
 		var bd := 0.0
+		# "large" flagship box (user feedback 2026-11-28: keep the column big): the biggest column whose ship is at
+		# most one TOUCH_SHIP_SCALES step smaller than the biggest ship any candidate gets.
+		if _touch_flagship_large() and not cands.is_empty():
+			var ztop := 0.0
+			for cd in cands:
+				ztop = maxf(ztop, cd.fit.zoom)
+			var zmin := ztop
+			for c: float in TOUCH_SHIP_SCALES:
+				if c < ztop - 0.001:
+					zmin = c
+					break
+			for cd in cands:
+				if float(cd.fit.zoom) >= zmin - 0.001 and (best.is_empty() or float(cd.cs) > float(best.cs) + 0.001
+						or (absf(float(cd.cs) - float(best.cs)) <= 0.001 and (float(cd.fit.zoom) > bz + 0.001
+						or (absf(float(cd.fit.zoom) - bz) <= 0.001 and cd.get("beside", false)
+						and not best.get("beside", false))))):
+					best = cd
+					bz = cd.fit.zoom
+			return best
 		for cd in cands:
 			var z: float = cd.fit.zoom
 			var d := absf(cd.fit.origin.y + hull_mid_y * z - h / 2)  # hull middle vs band middle
@@ -3028,6 +3097,11 @@ func _touch_layout_band(xf: Transform2D, stack: Array, stack_h: float, stack_w: 
 	print("touch layout (band): %s" % ("subsystems in the bottom row" if res.get("row", true)
 		else "subsystems under the column (the bottom row reaches the column)"))
 	_touch_apply(xf, stack, cs, panel_at, sub_b, sub_h, res.get("sub_at", row_sub), fit)
+	if res.get("beside", false) and res.has("pause"):
+		# PAUSE + CANCEL beside the column's foot reach up to the pause text's height: the text (PAUSED / the iPad
+		# selection title + line, Text_pause 256 wide at most) moves left until it clears them.
+		var pr: Rect2 = res.pause
+		pause_overlay.position.x = minf(0.0, pr.position.x - TOUCH_PAUSE_GAP - (HudLayout.PAUSE_TEXT.x + 128.0))
 
 
 ## Applies a touch layout: column panels (`stack` entries [panel, y] at canvas `panel_at`, scale `cs`), the
@@ -3636,8 +3710,10 @@ func _touch_split_xf(art: Rect2, s: float) -> Transform2D:
 
 
 ## Split layout, "large" flagship TARGET (_touch_flagship_xf): the split placement `best` (normal box) turned into
-## the boss box grown to the left from the normal art's bottom-right corner; pieces it would cover (drones column /
-## its reserved slot, PAUSE + CANCEL) move left by as much, and the player ship is fitted again.
+## the boss box grown to the left from the normal art's bottom-right corner. Pieces left of the normal box that it
+## would cover (the drones column and its reserved slot) move left by as much; PAUSE + CANCEL (stacked) are glued to
+## its left edge too, at the lowest spot (from their normal place up to the drones column's foot) leaving the
+## biggest player ship, which is fitted again (user feedback 2026-11-28: PAUSE pushed far left cost the ship a step).
 func _touch_split_flagship(best: Dictionary, hud: Array[Rect2], h: float) -> Dictionary:
 	var g := TOUCH_SPLIT_GAP
 	var art: Rect2 = best.art
@@ -3652,7 +3728,7 @@ func _touch_split_flagship(best: Dictionary, hud: Array[Rect2], h: float) -> Dic
 	for r: Rect2 in best.blocks:
 		if r == art:
 			blocks.append(ab)
-		elif r.intersects(ab):
+		elif r.intersects(ab) and r.end.x <= art.position.x + 0.5:  # left of the normal box (drones column)
 			blocks.append(Rect2(r.position - Vector2(dx, 0), r.size))
 		else:
 			blocks.append(r)
@@ -3661,16 +3737,38 @@ func _touch_split_flagship(best: Dictionary, hud: Array[Rect2], h: float) -> Dic
 		var at: Vector2 = best.pa[p]
 		var u := _touch_split_unit(p)
 		var ur := Rect2(at + u.position * float(best.c), u.size * float(best.c))
-		pa[p] = at - Vector2(dx, 0) if ur.intersects(ab) else at
+		pa[p] = at - Vector2(dx, 0) if ur.intersects(ab) and ur.end.x <= art.position.x + 0.5 else at
+	var best_pr := Rect2()
+	# PAUSE + CANCEL (stacked) glued to the box's left edge like the drones column: the lowest spot from its
+	# normal place up to under the drones column that leaves the biggest player ship.
 	var pr: Rect2 = best.pause
-	if pr.has_area():
+	var fit := {}
+	var base: Array[Rect2] = hud.duplicate()
+	base.append_array(blocks)
+	if pr.has_area() and pr.end.x > ab.position.x - g:
+		pr.position.x = ab.position.x - g - pr.size.x
+		var y_min := 0.0
 		for r: Rect2 in blocks:
-			if pr.intersects(r.grow(g)):
-				pr.position.x = minf(pr.position.x, r.position.x - g - pr.size.x)
-	var obst: Array[Rect2] = hud.duplicate()
-	obst.append(pr)
-	obst.append_array(blocks)
-	var fit := _touch_fit_ship_rot(ab.position.x - g, h, obst)
+			if r != ab and r.end.x > pr.position.x - g and r.position.x < pr.end.x + g and r.end.y <= pr.position.y:
+				y_min = maxf(y_min, r.end.y + g)  # (the drones column's foot)
+		var bz := -1.0
+		var y := pr.position.y
+		while y >= y_min - 0.01:
+			var cand := Rect2(Vector2(pr.position.x, roundf(y)), pr.size)
+			var ob: Array[Rect2] = base.duplicate()
+			ob.append(cand)
+			var f := _touch_fit_ship_rot(ab.position.x - g, h, ob)
+			var z: float = f.get("zoom", 0.0)
+			if z > bz + 0.001:
+				bz = z
+				fit = f
+				best_pr = cand
+			y -= TOUCH_FIT_STEP * 4.0
+		pr = best_pr
+	else:
+		var ob: Array[Rect2] = base.duplicate()
+		ob.append(pr)
+		fit = _touch_fit_ship_rot(ab.position.x - g, h, ob)
 	out.blocks = blocks
 	out.pa = pa
 	out.pause = pr
@@ -4222,6 +4320,11 @@ func _place_touch_enemy(xf: Transform2D) -> void:
 		if not fit.is_empty():
 			origin = fit.origin
 			zoom = fit.zoom
+	elif large and _touch_flagship_center() == "model":
+		var e := enemy_space.ship
+		var img := Rect2(e.hull_position(), e.layout.img_rect.size)
+		if img.size.x > 0.0 and img.size.y > 0.0:
+			origin = (xf * FLAGSHIP_LARGE_AREA.get_center() - img.get_center() * s).round()
 	enemy_space.set_fixed_origin(origin - view_pos, zoom)
 
 

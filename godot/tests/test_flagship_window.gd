@@ -15,6 +15,7 @@ const CANVASES := {"phone": Vector2i(1600, 720), "fold": Vector2i(1280, 1100)}
 
 var fails := 0
 var main: Node
+var _fit_ship := {}  # device -> player ship scale with the normal box ("fit")
 
 
 func check(name: String, got, want) -> void:
@@ -68,14 +69,15 @@ func _run() -> void:
 	MAIN._set_drone_preset("combat+defense")
 	MAIN._phone_layout_cli = "column"
 	MAIN._fold_layout_cli = "split"
-	check("default variant", MAIN.TOUCH_FLAGSHIP_WINDOW, "fit")
+	check("default variant / centring", [MAIN.TOUCH_FLAGSHIP_WINDOW, MAIN.TOUCH_FLAGSHIP_CENTER], ["large", "model"])
 	for dev: String in CANVASES:
-		for variant: String in ["fit", "large"]:
+		for variant: String in ["fit", "large", "large:rooms"]:
 			for boss: String in BOSSES:
 				await _case(dev, variant, boss)
 	await _case("phone", "clip", BOSSES[0])
 	await _case("fold", "clip", BOSSES[2])
 	MAIN.flagship_window_override = ""
+	MAIN.flagship_center_override = ""
 	MAIN.hud_scale_override = 0.0
 	MAIN.enemy_ship_name = "REBEL_FAT"
 	MAIN._phone_layout_cli = ""
@@ -91,7 +93,8 @@ func _build(dev: String, variant: String, boss: String) -> void:
 	get_tree().root.size = CANVASES[dev]
 	MAIN.hud_scale_override = 1.5 if dev == "fold" else 0.0
 	MAIN.enemy_ship_name = boss
-	MAIN.flagship_window_override = variant
+	MAIN.flagship_window_override = variant.get_slice(":", 0)
+	MAIN.flagship_center_override = "rooms" if variant.ends_with(":rooms") else "model"
 	main = load("res://main.tscn").instantiate()
 	add_child(main)
 	for i in 6:
@@ -105,7 +108,15 @@ func _case(dev: String, variant: String, boss: String) -> void:
 	var me: ShipState = main.player_space.ship
 	var en: ShipState = main.enemy_space.ship
 	check("  layout", main._touch_kind, "band" if dev == "phone" else "split")
-	check("  boss box", main.enemy_window.boss, variant == "large")
+	check("  boss box", main.enemy_window.boss, variant.begins_with("large"))
+	if variant == "fit":
+		_fit_ship[dev] = main.touch_ship_zoom
+	elif variant.begins_with("large") and dev == "fold":
+		check("  Fold: the player ship keeps its normal-box scale (PAUSE glued to the box)", main.touch_ship_zoom,
+			_fit_ship.get(dev, -1.0))
+	elif variant.begins_with("large"):
+		check("  phone: column at least ×1.25 (beside PAUSE), ship ×1.333", [main.touch_weapon_scale >= 1.25,
+			main.touch_ship_zoom], [true, 4.0 / 3.0])
 	var view: Rect2 = main.enemy_space.get_global_rect()
 	var ew: EnemyWindow = main.enemy_window
 	var xf: Transform2D = ew.get_global_transform()
@@ -128,13 +139,21 @@ func _case(dev: String, variant: String, boss: String) -> void:
 		check("  clip: some rooms cut off (the reported bug)", cut > 0, true)
 		return
 	check("  every room inside the view, clear of the status block, icons and corner buttons", cut, 0)
-	if variant == "large":
+	if variant.begins_with("large"):
 		var art: Rect2 = main._touch_art_canvas(xf)
 		check("  boss art on the canvas", Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).grow(1.0).encloses(art),
 			true)
 		for p in [main.weapon_panel, main.drone_panel]:
 			if p != null and is_instance_valid(p) and p.visible:
 				check("  %s left of the TARGET art" % p.name, p.get_global_rect().position.x < art.position.x, true)
+		var pr: Rect2 = main._touch_pause_at
+		var clear := pr.has_area() and not pr.intersects(art)
+		for p in [main.weapon_panel, main.drone_panel]:
+			if p != null and is_instance_valid(p) and p.visible and p.vertical:
+				for b: Rect2 in p.v_blocks():
+					var gx: Transform2D = p.get_global_transform()
+					clear = clear and not pr.intersects(Rect2(gx * b.position, b.size * gx.get_scale()))
+		check("  PAUSE + CANCEL clear of the TARGET art and the column", clear, true)
 	# Taps on drawn room centres target those rooms (first, last and the lowest room).
 	var wc: WeaponControl = main.weapon_control
 	var wi := -1
