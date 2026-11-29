@@ -1054,10 +1054,12 @@ func _tick_crew(seconds: float) -> void:
 		if teleporting.has(c):
 			continue  # teleport animation: no movement, work, attack or health tick (rules/teleporter.md)
 		if c.frozen:
-			# Unpowered crew drone (rules/drones.md §10): no task. CrewDrone::OnLoop walks it to a frozen location
-			# (NeedFrozenLocation -> closest slot); here it finishes the walk it was on, then stays put and folds up.
+			# Unpowered crew drone (rules/drones.md §10): no task. It steps to the nearest free slot of the room it
+			# stands in (CrewDrone::OnLoop NeedFrozenLocation), moving only while off its slot and not stunned
+			# (CrewMember::OnLoop), then stays put and folds up.
 			c.task = CrewMember.Task.NONE
-			if c.is_walking() and c.blocking_door < 0:
+			c.pick_frozen_location(self)
+			if c.is_walking() and c.stun <= 0.0:
 				c.update_movement(self, seconds * AugmentRule.move_mult(AugmentRule.crew_owner(self, c), c))
 			continue
 		if c.stun > 0.0:

@@ -567,6 +567,33 @@ func test_crew_drone_power_anim() -> void:
 		[c.power_up_rev, roundi(c.power_up * 10.0), c.power_down_run], [true, 2, false])
 	run_combat(cb, 0.3)
 	check("  reversed powerUp ends; the held powerDown frame shows", [c.power_up, c.power_down], [-1.0, 1.0])
+	# Cosmetic only: right after repowering (powerUp running) the drone already walks.
+	DroneSystemRule.power_drone(p, d)
+	run_combat(cb, 0.05)
+	var far := -1
+	var far_d := 0.0
+	for rr in p.layout.rooms:
+		var r: int = rr.id
+		var dist := p.room_rect(r).get_center().distance_to(c.pos)
+		if dist > far_d and p.graph.find_slot(r, c) >= 0:
+			far_d = dist
+			far = r
+	check("repowered: powerUp running, not frozen, takes a move order", [c.power_up >= 0.0, c.frozen,
+		c.move_to_room(p, far)], [true, false, true])
+	var p0 := c.pos
+	run_combat(cb, 0.3)
+	check("  walks during powerUp", c.pos.distance_to(p0) > 5.0, true)
+	run_combat(cb, 1.5)
+	# Depowered mid-walk: steps to the nearest free slot of the room it is in (GetClosestSlot), then folds there.
+	var here := p.room_at(c.pos)
+	var was_target := c.target_room
+	DroneSystemRule.depower_drone(p, d)
+	run_combat(cb, 0.05)
+	check("depowered mid-walk: heads for a slot of the room it stands in", [c.frozen, c.target_room],
+		[true, here if here != was_target else was_target])
+	run_combat(cb, 4.0)
+	check("  stopped there (not walking), folded", [c.is_walking(), p.room_at(c.pos), c.power_down],
+		[false, here, 1.0])
 
 
 func test_boarding_pod() -> void:
@@ -588,6 +615,7 @@ func test_boarding_pod() -> void:
 	var c := d.crew
 	check("boarding drone aboard the enemy as an intruder", c != null and e.crew.has(c) and c.is_intruder(e), true)
 	check("  150 HP, x1.2", [c.max_hp, c.damage_mult()] if c else [], [150.0, 1.2])
+	check("  arrives powered: no unfold animation, not frozen", [c.power_up, c.frozen], [-1.0, false])
 	check("  in a system room", c != null and e.system_in_room(c.room) != null, true)
 	check("impact breach", e.breaches.size() > breaches_before, true)
 	# Impact explosion (BoarderPodDrone::OnLoop: smallExplosion + SpaceDrone::explosion = explosion_random).

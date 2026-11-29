@@ -119,6 +119,7 @@ var power_up := -1.0
 var power_up_rev := false  # powerUp running in reverse (depowered while it was still unfolding)
 var power_down := 1.0
 var power_down_run := false
+var frozen_located := true  # bFrozenLocation: the frozen drone already picked where to stop (CrewMember::SetFrozen)
 # Ion boarding drone (IonDroneAnimation, rules/drones.md §9 "Ion boarding drone animation"; CrewCombat.update_ion_drone):
 var ion_timer := 0.0  # shootTimer currTime (6 s goal, looping); runs only while idle in status 7
 var ion_charge := -1.0  # ionAnimation (boarder_ion_ion, 1 s) time since its start; -1 = not running
@@ -305,7 +306,41 @@ func set_drone_powered(on: bool) -> void:
 		if not power_down_run:
 			power_down = 0.0
 		power_down_run = true
+	if not on and not frozen:
+		frozen_located = false  # CrewMember::SetFrozen(true): look for a frozen location again
 	frozen = not on
+
+
+## CrewDrone::OnLoop, NeedFrozenLocation (frozen, off its slot, no location picked yet): ShipGraph::GetClosestSlot
+## from where it stands = the nearest free slot of the room it is in; MoveToRoom there (not forced: ignored when
+## that is already its destination room, then it walks on to its own slot in it). CrewMember::OnLoop keeps moving a
+## frozen crew member only while it is off its slot (and not stunned), so it takes those few steps and stops.
+func pick_frozen_location(ship: ShipState) -> void:
+	if frozen_located or not frozen or not is_walking():
+		return
+	frozen_located = true
+	var here := ship.room_at(pos)
+	if here < 0:
+		here = room
+	if here == target_room:
+		return
+	var intr := is_intruder(ship)
+	var taken := ship.graph.taken_slots(here, self, intr)
+	var blocked := ship.graph.blocked_slot(here)
+	var best := -1
+	var best_d := INF
+	for i in ship.graph.slot_count(here):
+		if i == blocked or taken.has(i):
+			continue
+		var dd := pos.distance_squared_to(ship.graph.slot_position(here, i))
+		if dd < best_d:
+			best_d = dd
+			best = i
+	if best < 0:
+		return
+	frozen = false  # (walk_to_slot ignores frozen crew)
+	walk_to_slot(ship, here, best)
+	frozen = true
 
 
 ## CrewDrone::OnLoop: powerUp advances while running (any place); powerDown only while unpowered and standing at
