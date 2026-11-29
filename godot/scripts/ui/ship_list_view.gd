@@ -148,22 +148,25 @@ func _build() -> void:
 	buttons.clear()
 	var tw := FtlData.ftl_text_width(63, FtlData.tr_id("shiplist_title"))
 	var labels := []
-	var bw := 0
+	var lw := 0
 	for k in 3:
 		var l := FtlData.tr_id("typebutton_type_" + "abc"[k])
 		if l == "typebutton_type_" + "abc"[k]:
 			l = "TYPE " + "ABC"[k]
 		labels.append(l)
-		bw = maxi(bw, FtlData.ftl_text_width(62, l) + 12)
-	var total := tw + 30 + 3 * bw + 8
-	var x := POS.x + PANEL_SIZE.x / 2 - total / 2.0
-	buttons["title"] = {"rect": Rect2(x, 120, tw, 0)}
-	x += tw + 30
+		lw = maxi(lw, FtlData.ftl_text_width(62, l))
+	# ShipSelect::Open: button size (widest label + 4, 22), step = width + 4; half = (title width + 30) / 2;
+	# buttons from centre + half − (3·step) / 2, y + 12; title at centre − half − (3·step) / 2, y + 8.
+	var bw := lw + 4
+	var step := bw + 4
+	var cx := int(POS.x) + int(PANEL_SIZE.x) / 2
+	var half := (tw + 30) / 2
+	buttons["title"] = {"rect": Rect2(cx - half - (step * 3) / 2, POS.y + 8, tw, 0)}
+	var x := cx + half - (step * 3) / 2
 	for k in 3:
 		var st := "selected" if k == shown_type else "on"
-		buttons["type%d" % k] = {"rect": Rect2(x, 120, bw, 26), "label": labels[k], "font": 62, "state": st,
-			"corner": 3}  # ShipSelect::Open: type buttons cornerInset 3
-		x += bw + 4
+		buttons["type%d" % k] = {"rect": Rect2(x + step * k, POS.y + 12, bw, 22), "label": labels[k], "font": 62,
+			"state": st, "corner": 3}  # ShipSelect::Open: type buttons cornerInset 3
 	for i in 10:
 		var id: int = TitleState.SHIP_ORDER[i]
 		buttons["ship%d" % id] = {"rect": button_rect(i, ship_locked_a(id), no_exist(id, shown_type)), "id": id,
@@ -348,8 +351,9 @@ func click(p: Vector2) -> void:
 func _draw() -> void:
 	draw_rect(HudLayout.cover_rect(self, TooltipService.touch), Color(0, 0, 0, 0.5))  # GL_SetColorTint 0.5 behind
 	MenuDraw.img(self, "customizeUI/ship_list_main_2.png", POS)
+	_draw_type_frame()
 	var tr: Rect2 = buttons.title.rect
-	FtlData.draw_ftl_text(self, 63, FtlData.tr_id("shiplist_title"), Vector2(tr.position.x, 119), MenuDraw.COL_TEXT)
+	FtlData.draw_ftl_text(self, 63, FtlData.tr_id("shiplist_title"), tr.position, MenuDraw.COL_TEXT)
 	for nm in buttons:
 		if not nm.begins_with("ship"):
 			continue
@@ -373,6 +377,25 @@ func _draw() -> void:
 		MenuDraw.text_button(self, b, hover == "type%d" % k)
 	if not info.is_empty():  # ShipSelect::OnRender: InfoBox::OnRender (SetDescription: frame h = height − 14)
 		ItemInfoBox.draw(self, INFO_LOC, info, int(info.get("h", 135)) - 14, INFO_W)
+
+
+## ShipSelect::Open, second shipListBase primitive (drawn right after the panel, under the buttons):
+## `customizeUI/type_button_frame.png` (50×28) at type A − (3, 3), 28 tall, as seven slices — src 0..12 (12 px) |
+## column 12..13 stretched to w − 19 | src 13..37 (24) | column 12..13 stretched to w − 20 | src 13..37 (24) |
+## column 37..38 stretched to w − 19 | src 38..50 (12), w = type button width: the dark ring round the three
+## buttons (the panel art has no slot for them).
+func _draw_type_frame() -> void:
+	var t := FtlData.texture("img/customizeUI/type_button_frame.png")
+	if t == null:
+		return
+	var r: Rect2 = buttons.type0.rect
+	var w := int(r.size.x)
+	var p := r.position - Vector2(3, 3)
+	var parts := [[0, 12, 12], [12, 1, w - 19], [13, 24, 24], [12, 1, w - 20], [13, 24, 24], [37, 1, w - 19],
+		[38, 12, 12]]
+	for part in parts:
+		draw_texture_rect_region(t, Rect2(p.x, p.y, part[2], 28), Rect2(part[0], 0, part[1], 28))
+		p.x += part[2]
 
 
 ## ShipButton::OnRender: lower achievement box + mini achievements (ship unlocked), the frame, then the mini ship

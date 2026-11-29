@@ -227,7 +227,7 @@ func _anims_for(race: String) -> Dictionary:
 		for k in ["walk_down", "walk_up", "walk_left", "walk_right", "repair",
 				"type_down", "type_up", "type_left", "type_right",
 				"shoot_down", "shoot_up", "shoot_left", "shoot_right", "punch_down", "punch_up",
-				"fire_down", "fire_up", "fire_left", "fire_right", "death_right"]:
+				"fire_down", "fire_up", "fire_left", "fire_right", "death_right", "teleport"]:
 			a[k] = FtlData.anim(("human" if race == "ghost" else race) + "_" + k)
 		if race == "ghost":
 			a["death_right"] = FtlData.anim("ghost_death")  # bGhost: human strips; dies with the teleport strip
@@ -277,7 +277,7 @@ func _crew_sounds() -> void:
 
 ## Crew standing in `room` are not drawn as themselves (ShipManager::OnRender): the interior is hidden, or the room
 ## is blacked out (then at most the life-sign outline of _draw_crew). The teleport animation is part of the crew
-## render (CrewAnimation), so it follows the same gate (Space._draw_teleports).
+## render (CrewAnimation, `_draw_crew`), so it follows the same gate.
 func crew_hidden(room: int) -> bool:
 	return not drew_interior or _blk.has(room)
 
@@ -312,25 +312,38 @@ func _draw_crew() -> void:
 		# Two crew sharing a tile (punching) are drawn apart a little (visual only).
 		var at := _crew_at(c)
 		var state := selection_state(c)
+		var fade := 1.0  # CrewAnimation::OnRender alpha factor (teleport fade)
+		var lift := Vector2.ZERO
+		var tp := teleport_progress(c)
+		if tp >= 0.0 and not anims.get("teleport", {}).is_empty():
+			# Teleport (CrewAnimation status 6) replaces the body: the race's <race>_teleport strip instead of the
+			# walk / work sprite, 8 px higher (GL_Translate(0, −8)), every strip (outline, base, layers) at alpha
+			# (1 − progress); progress runs 0 → 1 while leaving (forward) and 1 → 0 on arrival (StartReverse).
+			anim = anims.teleport
+			frame = clampi(int(tp * anim.frames.size()), 0, anim.frames.size() - 1)
+			fade = 1.0 - tp
+			lift = Vector2(0, -8)
+			firefight = false
 		if firefight:
 			_draw_firefight(c, at - Vector2(17, 17))
 		if not anim.is_empty():
 			var src := _anim_frame(anim, frame)
-			var rect := Rect2(at - src.size / 2, src.size)
+			var rect := Rect2(at + lift - src.size / 2, src.size)
 			# CrewAnimation::OnRender: the <race>_color.png silhouette (same frame) under the body, tinted
 			# per side / selection state; x1.125 about the frame centre when selected. Drones have none.
 			var outline := _outline_texture(c, anim)
 			if outline:
 				var orect := rect
 				if state == 1:
-					orect = Rect2(at - src.size * 1.125 / 2, src.size * 1.125)
+					orect = Rect2(at + lift - src.size * 1.125 / 2, src.size * 1.125)
 				var oc := outline_color(c, state)
 				if c.race == "ghost":
 					oc.a *= GHOST_ALPHA  # bGhost: every strip of CrewAnimation::OnRender at alpha 0.5
+				oc.a *= fade
 				draw_texture_rect_region(outline, orect, src, oc)
 			# Base x body tint, then the colour layers (rules/crew_appearance.md §4).
 			CrewPortrait.draw_frame(self, CrewPortrait.look_of(c), anim, src, rect, body_tint(c, state),
-				GHOST_ALPHA if c.race == "ghost" else 1.0)
+				(GHOST_ALPHA if c.race == "ghost" else 1.0) * fade)
 		else:
 			draw_circle(c.pos, 8, Color8(240, 200, 120))
 		if c.drone_kind == "boarder_ion" and c.ion_charge >= 0.0:
@@ -358,6 +371,17 @@ func _draw_crew() -> void:
 		if c.level_up >= 0.0 and c.player_owned and c.last_level_up != "":
 			_draw_level_up(c, at)
 	_upright_end()
+
+
+## Progress of `c`'s teleport animation aboard this ship (AnimationTracker::Progress of the 0.5 s strip): 0 → 1
+## while dematerialising (phase 0), 1 → 0 while materialising at the destination (phase 1, reversed); −1 when
+## not teleporting.
+func teleport_progress(c: CrewMember) -> float:
+	if not ship.teleporting.has(c):
+		return -1.0
+	var e: Dictionary = ship.teleporting[c]
+	var p := clampf(float(e.t) / TeleporterRule.ANIM_TIME, 0.0, 1.0)
+	return 1.0 - p if int(e.phase) == 1 else p
 
 
 ## CrewMember::OnRenderHealth, last (player crew while levelUp runs): q = 2 × progress of the 2.0 s tracker; the

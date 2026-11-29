@@ -403,7 +403,77 @@ func _run() -> void:
 	check("ionized doors: Z does nothing", me.env.doors.filter(func(d): return d.open).size(), 0)
 	me.sys("doors").ion = 0
 	await _system_hit_areas()
+	_targeting_visuals()
 
+
+
+## Armed cursors (MouseControl::OnRender / CombatControl::OnRenderCombat) and the queued-target markers
+## (CombatControl::RenderTarget / OnRenderSelfAiming): rules/weapon_controls.md "Cursor", weapon_visuals.md.
+func _targeting_visuals() -> void:
+	print("Armed cursor images (AimCursor.images)")
+	check("nothing armed: OS cursor", AimCursor.images({}), [])
+	check("weapon 2, off a room: red numbered crosshair + red pointer",
+		AimCursor.images({"weapon_slot": 1, "valid": false}),
+		["img/mouse/mouse_crosshairs2_2.png", "img/mouse/mouse_crosshairs_valid.png"])
+	check("weapon 2 on a room: white pointer", AimCursor.images({"weapon_slot": 1, "valid": true}),
+		["img/mouse/mouse_crosshairs2_2.png", "img/mouse/mouse_crosshairs.png"])
+	check("weapon 4 autofire off a room: yellow crosshair + yellow pointer",
+		AimCursor.images({"weapon_slot": 3, "weapon_auto": true}),
+		["img/mouse/mouse_crosshairs3_4.png", "img/mouse/mouse_crosshairs_valid2.png"])
+	check("weapon wins over the other armed states", AimCursor.images({"weapon_slot": 0, "teleport": 1,
+		"hack": true, "valid": true})[0], "img/mouse/mouse_crosshairs2_1.png")
+	check("teleport send valid / invalid", [AimCursor.images({"teleport": 1, "valid": true}),
+		AimCursor.images({"teleport": 1})], [["img/mouse/mouse_teleport_out1.png"],
+		["img/mouse/mouse_teleport_out2.png"]])
+	check("teleport retrieve valid / invalid", [AimCursor.images({"teleport": 2, "valid": true}),
+		AimCursor.images({"teleport": 2})], [["img/mouse/mouse_teleport_in1.png"],
+		["img/mouse/mouse_teleport_in2.png"]])
+	check("mind valid = mouse_mind, invalid = mouse_mind_valid (red)", [AimCursor.images({"mind": true,
+		"valid": true}), AimCursor.images({"mind": true})], [["img/mouse/mouse_mind.png"],
+		["img/mouse/mouse_mind_valid.png"]])
+	check("hacking: one image either way", [AimCursor.images({"hack": true, "valid": true}),
+		AimCursor.images({"hack": true})], [["img/mouse/mouse_hacking.png"], ["img/mouse/mouse_hacking.png"]])
+	for st in [{"weapon_slot": 3, "weapon_auto": true}, {"teleport": 2}, {"mind": true}, {"hack": true}]:
+		for path in AimCursor.images(st):
+			check("  image exists: " + path, FtlData.texture(path) != null, true)
+	var img := AimCursor.compose(AimCursor.images({"weapon_slot": 0, "valid": true}))
+	check("composed cursor 32×32, pointer tip opaque at (1, 1)", [img.get_size(), img.get_pixel(1, 1).a > 0.5],
+		[Vector2i(32, 32), true])
+
+	print("Queued-target markers (paused)")
+	var en: ShipState = main.enemy_space.ship
+	var room := 1
+	main.combat.player_tp_command = {"room": room, "mode": TeleporterRule.SEND}
+	main._process(0.0)
+	check("teleport send command -> teleport_placed_send", main.enemy_space.target_marks,
+		[{"room": room, "image": "teleport_placed_send"}])
+	main.combat.player_tp_command = {"room": room, "mode": TeleporterRule.RETRIEVE}
+	main._process(0.0)
+	check("retrieve -> teleport_placed_return", main.enemy_space.target_marks[0].image, "teleport_placed_return")
+	main.combat.player_tp_command = {}
+	var sys: SystemState = null
+	for s: SystemState in en.systems.values():
+		if s.room >= 0:
+			sys = s
+			break
+	me.hack_queued = sys
+	main._process(0.0)
+	check("queued hack -> hack_placed on its room", main.enemy_space.target_marks,
+		[{"room": sys.room, "image": "hack_placed"}])
+	me.hack_queued = null
+	MindRule.queue_room(me, en, room)
+	main._process(0.0)
+	check("queued mind control on the enemy -> mind_placed", main.enemy_space.target_marks,
+		[{"room": room, "image": "mind_placed"}])
+	MindRule.queue_room(me, me, 0)
+	main._process(0.0)
+	check("  on the own ship -> player view", [main.enemy_space.target_marks, main.player_space.target_marks],
+		[[], [{"room": 0, "image": "mind_placed"}]])
+	me.mind_queue.clear()
+	me.mind_queue_room = -1
+	me.mind_queue_ship = null
+	main._process(0.0)
+	check("  queue cleared: no marker", main.player_space.target_marks, [])
 
 
 ## SystemBox::MouseMove [exe]: clicks need `mouseHover` = the symbol square (loc + 21 < m < loc + 42), the bars only

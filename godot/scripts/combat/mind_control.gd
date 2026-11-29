@@ -70,6 +70,8 @@ static func blocked_by_blackout(on: ShipState, room: int) -> bool:
 
 static func queue_room(ship: ShipState, on: ShipState, room: int) -> void:
 	ship.mind_queue = on.crew.filter(func(c): return c.is_alive() and c.room == room)
+	ship.mind_queue_room = room
+	ship.mind_queue_ship = on
 
 
 ## Remaining control fraction for the UI (1 at the start of the control, 0 at its end).
@@ -208,10 +210,14 @@ static func tick(ship: ShipState, seconds: float) -> void:
 	for c in ship.mind_list:
 		c.set_health_boost(HEALTH_BOOST[p])
 		c.mind_damage_boost = DAMAGE_BOOST[p]
-	if not ship.mind_queue.is_empty():
-		if can_use(ship):
+	# The queued room (target marker, mind_placed.png) is consumed with the queue on the next running frame, also
+	# when that room held nobody.
+	if not ship.mind_queue.is_empty() or ship.mind_queue_room >= 0:
+		if not ship.mind_queue.is_empty() and can_use(ship):
 			initiate(ship)
 		ship.mind_queue.clear()
+		ship.mind_queue_room = -1
+		ship.mind_queue_ship = null
 
 
 ## InitiateMindControl: filter the queue, Slugs resist, lock -1, control (or free) one random crew.

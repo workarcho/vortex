@@ -21,6 +21,7 @@ var game_over_shown := false
 var enemy_window_back: EnemyWindow  # enemy window frame (under the enemy ship)
 var ship_status: ShipStatusHud
 var debug_layer: CanvasLayer
+var aim_cursor: AimCursor  # armed weapon / teleporter / mind / hacking mouse cursor (MouseControl::OnRender)
 var debug_panel: PanelContainer
 var debug_button: Button
 static var debug_visible := false  # debug overlay shown (F12 / DEBUG button; kept across restarts)
@@ -610,6 +611,8 @@ func _build() -> void:
 	screen_shake.setup(player_space.ship, _screen_shake_targets, func() -> HazardRule:
 		return run.hazard if run != null else null)
 	add_child(screen_shake)
+	aim_cursor = AimCursor.new()
+	add_child(aim_cursor)
 	_build_debug()
 	if input_mode == InputProfile.TOUCH:  # touch UI: full-frame windows centred in the canvas (wide / tall screens)
 		# The band offset first, then the windows (_touch_center_band re-centres them with the new offset).
@@ -2009,7 +2012,67 @@ func _process(delta: float) -> void:
 	# Flak armed: translucent red disc of its radius on the hovered room centre (CombatControl::RenderTarget).
 	var armed_w: WeaponState = weapon_control.weapon(weapon_control.armed) if weapon_control.armed >= 0 else null
 	enemy_space.hover_radius = int(armed_w.bp.get("radius", 0)) if armed_w and not armed_w.is_beam() else 0
+	_update_target_marks()
+	_update_aim_cursor()
 	_combat_tooltips()
+
+
+## Queued targets drawn on the ships (CombatControl::RenderTarget / OnRenderSelfAiming, rules/weapon_visuals.md
+## "Targeting UI"): the pending teleport command (teleport_placed_send / _return), the queued hack (hack_placed, at the
+## queued system's room until the drone launches) and the queued mind control (mind_placed, on either ship). They live
+## only while paused: the next running frame executes them.
+func _update_target_marks() -> void:
+	var me := player_space.ship
+	var on_enemy := []
+	var on_me := []
+	if has_enemy and not combat.player_tp_command.is_empty():
+		on_enemy.append({"room": int(combat.player_tp_command.room), "image": "teleport_placed_send"
+			if int(combat.player_tp_command.mode) == TeleporterRule.SEND else "teleport_placed_return"})
+	if has_enemy and me.hack_queued != null and me.opponent == enemy_space.ship:
+		on_enemy.append({"room": me.hack_queued.room, "image": "hack_placed"})
+	if me.mind_queue_room >= 0 and me.mind_queue_ship != null:
+		if me.mind_queue_ship == me:
+			on_me.append({"room": me.mind_queue_room, "image": "mind_placed"})
+		elif has_enemy and me.mind_queue_ship == enemy_space.ship:
+			on_enemy.append({"room": me.mind_queue_room, "image": "mind_placed"})
+	enemy_space.target_marks = on_enemy
+	player_space.target_marks = on_me
+
+
+## Armed cursor (MouseControl::OnRender with CombatControl::OnRenderCombat's state, scripts/ui/aim_cursor.gd).
+## valid = the pointer is over a room the armed thing can take: weapons a room of the hostile enemy (or the own ship
+## for bombs that can target it); teleporter / hacking any enemy room (UpdateTarget selectedRoom != -1); mind control
+## an enemy or own room that is not blacked out without life detection.
+func _update_aim_cursor() -> void:
+	if aim_cursor == null:
+		return
+	var me := player_space.ship
+	var blocked := TooltipService.hud_blocked or (run != null and run.modal())
+	var ptr := TooltipService.pointer()
+	var room_on := func(sp: Space) -> int:
+		if sp == null or sp.ship == null or not sp.is_visible_in_tree() or not sp.get_global_rect().has_point(ptr):
+			return -1
+		if sp == enemy_space and not has_enemy:
+			return -1
+		return sp.ship.room_at(_space_to_world(sp.ship, ptr))
+	var enemy_room: int = room_on.call(enemy_space)
+	var own_room: int = room_on.call(player_space)
+	var state := {}
+	if blocked:
+		pass
+	elif weapon_control.armed >= 0:
+		state = {"weapon_slot": weapon_control.armed,
+			"weapon_auto": me.autofire != Input.is_key_pressed(KEY_SHIFT),
+			"valid": (enemy_room >= 0 and enemy_space.ship.hostile)
+				or (own_room >= 0 and weapon_control.armed_can_target_self())}
+	elif combat.player_tp_armed != TeleporterRule.NONE:
+		state = {"teleport": combat.player_tp_armed, "valid": enemy_room >= 0}
+	elif me.mind_armed:
+		var ok := (enemy_room >= 0 and not MindRule.blocked_by_blackout(enemy_space.ship, enemy_room)) 			or (own_room >= 0 and not MindRule.blocked_by_blackout(me, own_room))
+		state = {"mind": true, "valid": ok}
+	elif me.hack_armed:
+		state = {"hack": true, "valid": enemy_room >= 0}
+	aim_cursor.update(state, _touch(), TooltipService.debug_pointer)
 
 
 ## CombatControl tooltips (rules/tooltips.md §4.1–4.2): crew under the cursor (own ship, then enemy; blacked-out
@@ -4599,6 +4662,7 @@ func _player_crew_left() -> bool:
 #   [--autofire] [--aim=WEAPON:ROOM,...]  (simulates tapping the weapon, then the room;
 #    WEAPON:me:ROOM = own room (bombs), WEAPON:ROOM>ROOM = beam from one room toward another)
 #   [--arm=WEAPON] (leaves a weapon armed)  [--depower=WEAPON]
+#   [--arm-system=send|return|hack|mind[:ROOM][@S]] (arms the teleporter / hacking / mind control; ROOM: then clicks it)
 #   [--move-crew=INDEX:ROOM] (repeatable; player crew order)  [--select-crew=INDEX,INDEX]
 #   [--board=me|enemy:N[:ROOM]] (repeatable; N crew of the other side appear aboard)  [--board-race=RACE]
 #     (RACE BOARDER / BOARDER_ION = a delivered boarding / ion boarding drone)
@@ -5049,6 +5113,26 @@ func _handle_cli() -> void:
 			player_space.ship.drone_parts = int(a.trim_prefix("--drone-parts="))
 		elif a.begins_with("--arm="):
 			weapon_control.select(int(a.trim_prefix("--arm=")) - 1)
+		elif a.begins_with("--arm-system="):
+			# --arm-system=send|return|hack|mind[:ROOM][@S]: arm the player's teleporter (send / retrieve), hacking or
+			# mind control (screenshots of the armed cursor); with ROOM, then left click that enemy room (the real click
+			# path: the queued target marker); default S = 0.5
+			var v := a.trim_prefix("--arm-system=").split("@")
+			var what := v[0].get_slice(":", 0)
+			var click_room := int(v[0].get_slice(":", 1)) if ":" in v[0] else -1
+			scheduled.append([float(v[1]) if v.size() > 1 else 0.5, func():
+				var me := player_space.ship
+				var r: Variant
+				match what:
+					"send", "return":
+						r = combat.arm_teleporter(me, TeleporterRule.SEND if what == "send" else TeleporterRule.RETRIEVE)
+					"hack":
+						r = HackingRule.arm(me)
+					"mind":
+						r = MindRule.arm(me)
+				if click_room >= 0:
+					_on_enemy_room_clicked(click_room, MOUSE_BUTTON_LEFT, false)
+				print("arm %s: %s" % [what, r])])
 		elif a.begins_with("--hover-crew=") or a.begins_with("--hover-room=") or a.begins_with("--pointer=") 				or a.begins_with("--drag-box="):
 			pointer_locked = true
 			var arg := a

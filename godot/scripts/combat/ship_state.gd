@@ -135,6 +135,8 @@ var room_hack := {}
 # Mind control (rules/mind_control.md, MindRule): this ship's mind system state.
 var mind_list: Array = []  # controlledCrew
 var mind_queue: Array = []  # queued crew (QueueMindControl)
+var mind_queue_room := -1  # MindSystem iQueuedTarget: the clicked room (target marker), -1 = none
+var mind_queue_ship: ShipState = null  # iQueuedShip: the ship of that room
 var mind_armed := false
 var mind_in_use := false  # controlTimer elapsed != duration
 var mind_elapsed := 14.0

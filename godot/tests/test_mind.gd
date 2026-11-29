@@ -89,6 +89,7 @@ func _run() -> void:
 	test_levels()
 	test_slug_and_filters()
 	test_super_shield()
+	test_queued_marker()
 	test_free_own_crew()
 	test_hacked_mind()
 	test_ai()
@@ -251,6 +252,33 @@ func test_super_shield() -> void:
 	MindRule.queue_room(p, e, own(e).room)
 	run_combat(cb, DT)
 	check("crew on a super-shielded ship are dropped", p.mind_in_use, false)
+
+
+## MindSystem iQueuedTarget / iQueuedShip: the clicked room is kept for the target marker (mind_placed.png) until the
+## next running frame consumes the queue, also when the room held nobody.
+func test_queued_marker() -> void:
+	print("
+Queued room (target marker)")
+	var p := mind_ship(3)
+	var e := enemy()
+	var cb := make_combat(p, e)
+	run_combat(cb, DT)
+	var r := own(e).room
+	MindRule.arm(p)
+	MindRule.room_clicked(p, e, r)
+	check("click -> queued room + ship", [p.mind_queue_room, p.mind_queue_ship == e], [r, true])
+	run_combat(cb, DT)
+	check("next frame: consumed", [p.mind_queue_room, p.mind_queue_ship], [-1, null])
+	var empty := -1
+	for rr in e.layout.rooms:
+		if not e.crew.any(func(c): return c.is_alive() and c.room == rr.id):
+			empty = rr.id
+			break
+	MindRule.queue_room(p, e, empty)
+	check("empty room: still queued (marker shown while paused)", [p.mind_queue.size(), p.mind_queue_room],
+		[0, empty])
+	run_combat(cb, DT)
+	check("  consumed too", p.mind_queue_room, -1)
 
 
 func test_free_own_crew() -> void:

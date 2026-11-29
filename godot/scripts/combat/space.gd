@@ -16,6 +16,9 @@ var aim_marks: Array = []  # [{room, label, beam: [p1, p2] (beams only)}] weapon
 var beam_preview: Array = []  # [start] or [start, end]: beam being aimed (player UI)
 var beam_preview_color := Color8(227, 39, 39)
 var hover_radius := 0  # armed flak: radius disc drawn on the hovered room centre (flak_hover_center)
+## Queued teleporter / hacking / mind-control targets on this ship ([{room, image}]): CombatControl::RenderTarget
+## (enemy ship) / OnRenderSelfAiming (mind control on the own ship) draw misc/<image>.png at the room centre − 20.
+var target_marks: Array = []
 var beam_preview_auto := false  # the beam being aimed will autofire (yellow line)
 var mouse_world := Vector2.ZERO  # pointer in this space's coordinates (last motion / click)
 var show_power := false  # player sensors ≥ 3: this ship's power is visible
@@ -27,7 +30,6 @@ var _texts: Array = []  # [{text, pos, color, t}]
 var _messages: Array = []  # DamageMessage: [{text (digits or "MISS"), pos (world), color, t}]
 var _anims: Array = []  # one-shot animations [{anim, pos (world), t}] (show_anim)
 var drone_layer: Node2D  # space drones flying in this space (both sides; rules/drones.md)
-var _tp_anims := {}  # race -> <race>_teleport animation
 
 
 func setup(state: ShipState) -> void:
@@ -244,6 +246,12 @@ func _draw_overlay() -> void:
 	var flak_at: Variant = flak_hover_center()
 	if flak_at != null:
 		overlay.draw_circle(flak_at, float(hover_radius), Color(1, 0, 0, 0.5))
+	# Pending teleport command / queued hack / queued mind control (CombatControl::RenderTarget: drawn before the
+	# weapon aiming): the 40×40 marker image at the room centre − (20, 20), untinted.
+	for tm in target_marks:
+		var ttex := FtlData.texture("img/misc/%s.png" % tm.image)
+		if ttex != null and int(tm.room) >= 0:
+			overlay.draw_texture(ttex, (ship.room_rect(int(tm.room)).get_center() - Vector2(20, 20)).floor())
 	# Beam being aimed (CombatControl::RenderTarget -> WeaponControl::RenderBeamAiming): every room the line
 	# crosses is highlighted, then the aim line from the first point to the pointer (fixed length), red, or
 	# yellow when it will autofire.
@@ -268,7 +276,6 @@ func _draw_overlay() -> void:
 		else:
 			overlay.draw_arc(p, 14, 0, TAU, 24, FtlColors.RED, 3)
 			overlay.draw_string(font, p + Vector2(-5, 6), m.label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, FtlColors.RED)
-	_draw_teleports()
 	for a in _anims:
 		overlay.draw_set_transform(a.pos)
 		Projectile.draw_anim_frame(overlay, a.anim, a.t / maxf(float(a.anim.get("time", 0.75)), 0.05))
@@ -290,31 +297,6 @@ func _draw_drones() -> void:
 		for sd in FlagshipRule.deployed_super_drones(s):  # flagship drone surge
 			if sd.space_ship == ship:
 				DroneArt.draw(drone_layer, sd)
-
-
-## Crew in a teleport animation (rules/teleporter.md): the race's <race>_teleport strip (0.5 s) forward
-## while dematerialising, reversed while materialising, over a pale beam glow. Not in a blacked-out room or a hidden
-## interior (ShipView.crew_hidden): boarders arriving in the dark stay unseen (life signs are drawn by ShipView).
-func _draw_teleports() -> void:
-	for c in ship.teleporting:
-		if view != null and view.crew_hidden(c.room):
-			continue
-		var e: Dictionary = ship.teleporting[c]
-		var p := clampf(float(e.t) / TeleporterRule.ANIM_TIME, 0.0, 1.0)
-		if int(e.phase) == 1:
-			p = 1.0 - p
-		var glow := Color(0.6, 1.0, 0.7, 0.55 * p + 0.15)
-		_upright(c.pos)
-		overlay.draw_rect(Rect2(c.pos - Vector2(12, 17), Vector2(24, 34)), Color(glow, glow.a * 0.5))
-		if not _tp_anims.has(c.race):
-			_tp_anims[c.race] = FtlData.anim(("human" if c.race == "ghost" else c.race) + "_teleport")
-		var an: Dictionary = _tp_anims[c.race]
-		if an.is_empty():
-			continue
-		var n: int = an.frames.size()
-		var src: Rect2 = an.frames[clampi(int(p * n), 0, n - 1)]
-		overlay.draw_texture_rect_region(an.texture, Rect2(c.pos - src.size / 2, src.size), src)
-	_upright(Vector2.INF)
 
 
 ## Overlay draws turned by the view's rotation about world point `c` so they read upright on screen (rotated
