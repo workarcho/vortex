@@ -583,6 +583,20 @@ func test_crew_drone_power_anim() -> void:
 	var p0 := c.pos
 	run_combat(cb, 0.3)
 	check("  walks during powerUp", c.pos.distance_to(p0) > 5.0, true)
+	# CrewDrone::OnRender: while powerUp runs it is drawn instead of the walk / fight sprite (only a dying drone,
+	# CrewAnimation status 3, skips it).
+	var v := ShipView.new()
+	add_child(v)
+	v.setup(p)
+	var anims := v._anims_for(c.race)
+	var pick: Array = v._crew_anim(c, anims)
+	check("  drawn: the unfold strip, not the walk cycle", [c.is_walking(), pick[0] == anims.power_up,
+		pick[1] == clampi(int(c.power_up * 7), 0, 6)], [true, true, true])
+	c.target = e.crew[0] if not e.crew.is_empty() else null
+	pick = v._crew_anim(c, anims)
+	check("  also over the fight sprite", pick[0] == anims.power_up, true)
+	c.target = null
+	v.queue_free()
 	run_combat(cb, 1.5)
 	# Depowered mid-walk: steps to the nearest free slot of the room it is in (GetClosestSlot), then folds there.
 	var here := p.room_at(c.pos)
