@@ -74,4 +74,32 @@
 <text name="qol_insta_heal_group">Out of danger insta heal</text>
 <text name="qol_insta_heal_desc">With a working medbay and no danger (no hostile ship, hazard, fire, breach or intruders), your crew aboard heal to full at once.</text>
 <text name="qol_insta_heal_item">Heal the crew aboard to full while out of danger</text>
+<!-- Instant cloning (insta_clone.gd): MOD OPTIONS group texts. -->
+<text name="qol_insta_clone_group">Instant cloning</text>
+<text name="qol_insta_clone_desc">With a working clonebay and no danger (no hostile ship, hazard, fire, breach or intruders), crew waiting to be cloned are cloned at once (skill loss still applies).</text>
+<text name="qol_insta_clone_item">Clone dead crew at once while out of danger</text>
+<!-- Crew race quirks (crew_quirks.gd, "Better info"): lines appended to the crew tooltips. -->
+<text name="qol_quirks_item">Crew tooltips: race quirks (fire immune, faster repair, ...)</text>
+<text name="qol_q_title">\1:</text>
+<text name="qol_q_hp_more">Tough: \1 max health (+\2%)</text>
+<text name="qol_q_hp_less">Fragile: \1 max health (-\2%)</text>
+<text name="qol_q_fast">Moves \1% faster</text>
+<text name="qol_q_slow">Moves \1% slower</text>
+<text name="qol_q_repair_fast">Repairs \1% faster</text>
+<text name="qol_q_repair_slow">Repairs \1% slower</text>
+<text name="qol_q_fire_fast">Puts out fires \1% faster</text>
+<text name="qol_q_fire_slow">Puts out fires \1% slower</text>
+<text name="qol_q_damage_more">Deals \1% more damage in fights</text>
+<text name="qol_q_damage_less">Deals \1% less damage in fights</text>
+<text name="qol_q_fireproof">Immune to fire</text>
+<text name="qol_q_no_oxygen">Needs no oxygen</text>
+<text name="qol_q_suffocation_less">Suffocates \1% slower</text>
+<text name="qol_q_suffocation_more">Suffocates \1% faster</text>
+<text name="qol_q_drain">Drains the oxygen of its room</text>
+<text name="qol_q_lockdown">Lockdown: seals its room (\1 s recharge)</text>
+<text name="qol_q_power">Adds 1 power to the system of its room</text>
+<text name="qol_q_blast">Explodes on death: \1 damage to enemies in its room</text>
+<text name="qol_q_telepathy">Telepathic: sees crew in nearby rooms and enemy life signs</text>
+<text name="qol_q_mind_immune">Immune to mind control</text>
+<text name="qol_q_learn">Learns skills faster (\1% less experience)</text>
 </FTL>

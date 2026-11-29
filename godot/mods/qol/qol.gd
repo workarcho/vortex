@@ -11,7 +11,8 @@ extends RefCounted
 ##   Scanners) through the data_text_loaded filter.
 ## - Better info (A6 / A7, Hyperspace / Multiverse style, rules/tooltips.md §8): the redesigned weapon tooltip (rule
 ##   `tooltip.weapon`: numeric stats in blank-line groups, chances in %) and the info panel "Stats:" block with
-##   Default / Selling price (filter `infobox_content`). Texts: text_qol.xml (ours).
+##   Default / Selling price (filter `infobox_content`); crew race quirks appended to the crew tooltips, on the ships
+##   and in the crew list (crew_quirks.gd; filter `tooltip`). Texts: text_qol.xml (ours).
 ## - Extended statistics: the MORE STATS page of the Stats screen (filter `stats_more_button`;
 ##   rules/save_and_profile.md §3).
 ## - Game speed: − [1x] + buttons under the scrap counter (and + / − keys) for 0.5x .. 3x. Engine.time_scale with
@@ -34,6 +35,8 @@ extends RefCounted
 ##   static stats as a tooltip (enemy_weapon_info.gd; hook `ship_tooltip`, `ShipView.weapon_at`).
 ## - Out of danger insta heal: with a working medbay and no danger (hostile ship, dangerous environment,
 ##   fire, breach, intruders), the crew aboard heal to full at once, continuously (insta_heal.gd; hook `sim_tick`).
+## - Instant cloning: with a working clonebay and no danger (the same check), crew waiting to be cloned are cloned
+##   at once; vanilla's clone side effects (skill loss, ...) still apply (insta_clone.gd; hook `sim_tick`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
@@ -41,6 +44,8 @@ const FleetForecast := preload("fleet_forecast.gd")
 const Compare := preload("weapon_compare.gd")
 const EnemyWeaponInfo := preload("enemy_weapon_info.gd")
 const InstaHeal := preload("insta_heal.gd")
+const InstaClone := preload("insta_clone.gd")
+const CrewQuirks := preload("crew_quirks.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -55,6 +60,7 @@ const G_FLEET := "qol_fleet"
 const G_COMPARE := Compare.GROUP
 const G_ENEMY_WEAPONS := EnemyWeaponInfo.GROUP
 const G_INSTA_HEAL := InstaHeal.GROUP
+const G_INSTA_CLONE := InstaClone.GROUP
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -92,6 +98,8 @@ var settings: Node
 var compare: Compare  # Weapon compare: slots, drags, comparison table
 var enemy_weapons: EnemyWeaponInfo  # Enemy weapon info: hull weapon tooltips
 var insta_heal: InstaHeal  # Out of danger insta heal
+var insta_clone: InstaClone  # Instant cloning
+var crew_quirks: CrewQuirks  # Better info: crew race quirks
 
 
 func _mod_init(c: ModContext) -> void:
@@ -100,6 +108,8 @@ func _mod_init(c: ModContext) -> void:
 	compare = Compare.new(self)
 	enemy_weapons = EnemyWeaponInfo.new(self)
 	insta_heal = InstaHeal.new(self)
+	insta_clone = InstaClone.new(self)
+	crew_quirks = CrewQuirks.new(self)
 	_load_texts()  # before _declare: some group labels are texts
 	_declare()
 	c.listen(&"hud_draw.weapon_box", _draw_cooldown)
@@ -131,6 +141,8 @@ func _mod_init(c: ModContext) -> void:
 	c.listen(&"sim_tick", insta_heal.sim_tick)
 	c.listen(&"run_started", insta_heal.set_run)
 	c.listen(&"run_loaded", insta_heal.set_run)
+	c.listen(&"sim_tick", insta_clone.sim_tick)
+	c.add_filter(&"tooltip", crew_quirks.tooltip)
 	_map_hyperspace()
 
 
@@ -151,10 +163,12 @@ func _declare() -> void:
 	ctx.declare_group(G_SCANNERS, "Start with scanners", "Player ships start with Long-Ranged Scanners.")
 	ctx.declare(G_SCANNERS, {"id": SCANNERS_ON, "label": "Give the player ship Long-Ranged Scanners",
 		"default": true, "gameplay": true})
-	ctx.declare_group(G_INFO, "Better info", "Numeric weapon tooltips and item info with stats and prices (HS / MV).")
+	ctx.declare_group(G_INFO, "Better info",
+		"Numeric weapon tooltips, item info with stats and prices (HS / MV), crew race quirks.")
 	ctx.declare(G_INFO, {"id": INFO_WEAPON_TIP, "label": "Redesigned weapon tooltip (numeric stats)", "default": true})
 	ctx.declare(G_INFO, {"id": INFO_PANEL, "label": "Info panel: Stats block and Default / Selling price",
 		"default": true})
+	ctx.declare(G_INFO, {"id": CrewQuirks.QUIRKS_ON, "label": qt("qol_quirks_item"), "default": true})
 	ctx.declare_group(G_STATS, "Extended statistics",
 		"A MORE STATS page on the Stats screen: win rates per ship and difficulty, streaks, damage, kills, ...")
 	ctx.declare(G_STATS, {"id": STATS_PAGE, "label": "MORE STATS button on the Stats screen", "default": true})
@@ -183,6 +197,8 @@ func _declare() -> void:
 		"label": "Tooltip on enemy hull weapons (name, type, damage, shots, chances, ...)", "default": true})
 	ctx.declare_group(G_INSTA_HEAL, qt("qol_insta_heal_group"), qt("qol_insta_heal_desc"))
 	ctx.declare(G_INSTA_HEAL, {"id": InstaHeal.HEAL_ON, "label": qt("qol_insta_heal_item"), "default": true})
+	ctx.declare_group(G_INSTA_CLONE, qt("qol_insta_clone_group"), qt("qol_insta_clone_desc"))
+	ctx.declare(G_INSTA_CLONE, {"id": InstaClone.CLONE_ON, "label": qt("qol_insta_clone_item"), "default": true})
 
 
 ## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).

@@ -45,6 +45,8 @@ func _run() -> void:
 	await _compare_scaled()
 	_enemy_weapons()
 	_insta_heal()
+	_crew_quirks()
+	_insta_clone()
 	Settings.reset_user()
 
 
@@ -1284,3 +1286,160 @@ func _insta_heal() -> void:
 	ih.set_run(null)
 	sp.queue_free()
 	cb.free()
+
+
+# ---------------------------------------------------------------- Better info: crew race quirks
+
+func _crew_quirks() -> void:
+	print("Better info: crew race quirks")
+	var cq: Object = qol.crew_quirks
+	check("rock: tough, slow, fire immune, faster fire fighting", Array(cq.quirks("rock")),
+		["Tough: 150 max health (+50%)", "Moves 50% slower", "Puts out fires 67% faster", "Immune to fire"])
+	check("engi: repairs faster, weaker in fights", Array(cq.quirks("engi")),
+		["Repairs 100% faster", "Deals 50% less damage in fights"])
+	check("mantis: faster, slower repair, stronger in fights", Array(cq.quirks("mantis")),
+		["Moves 20% faster", "Repairs 50% slower", "Deals 50% more damage in fights"])
+	check("crystal: health, speed, fire fighting, suffocation, lockdown", Array(cq.quirks("crystal")),
+		["Tough: 125 max health (+25%)", "Moves 20% slower", "Puts out fires 17% slower", "Suffocates 50% slower",
+		"Lockdown: seals its room (50 s recharge)"])
+	check("zoltan: fragile, powers its room, death blast", Array(cq.quirks("energy")),
+		["Fragile: 70 max health (-30%)", "Adds 1 power to the system of its room",
+		"Explodes on death: 15 damage to enemies in its room"])
+	check("lanius: slower, no oxygen, drains oxygen", Array(cq.quirks("anaerobic")),
+		["Moves 15% slower", "Needs no oxygen", "Drains the oxygen of its room"])
+	check("slug: telepathy, mind control immune", Array(cq.quirks("slug")),
+		["Telepathic: sees crew in nearby rooms and enemy life signs", "Immune to mind control"])
+	check("human: lower skill caps (314 / 352 points)", Array(cq.quirks("human")),
+		["Learns skills faster (11% less experience)"])
+	check("crew drones: nothing", [cq.quirks("battle").size(), cq.quirks("repair").size(),
+		cq.quirks("boarder_ion").size()], [0, 0, 0])
+	var s := ShipState.new("TEST_SHIP_ALL", true)
+	var rock := s.add_crew("rock", true, 0)
+	var engi := s.add_crew("engi", false, 0)
+	var rock2 := s.add_crew("rock", true, 0)
+	var dr := s.add_crew("battle", true, 0)
+	dr.make_drone("battle")
+	var tip := func(kind: StringName, crew: Variant) -> String:
+		return String(Hooks.filter(&"tooltip", "BASE", null, kind, {"crew": crew}))
+	check("OFF: crew tooltips unchanged", [tip.call(&"crew_box", rock), tip.call(&"crew_room", [rock])],
+		["BASE", "BASE"])
+	group("qol_info", true)
+	var rock_lines := "\n".join(cq.quirks("rock"))
+	check("ON: crew list box gets the quirks after a blank line", tip.call(&"crew_box", rock),
+		"BASE\n\n" + rock_lines)
+	check("  crew on a ship (crew_room) too, enemy crew included", tip.call(&"crew_room", [engi]),
+		"BASE\n\n" + "\n".join(cq.quirks("engi")))
+	check("  same race twice on a tile: one block, no title", tip.call(&"crew_room", [rock, rock2]),
+		"BASE\n\n" + rock_lines)
+	check("  several races: one titled block each", tip.call(&"crew_room", [rock, engi]),
+		"BASE\n\nRockman:\n" + rock_lines + "\n\nEngi:\n" + "\n".join(cq.quirks("engi")))
+	check("  crew drone: unchanged", tip.call(&"crew_room", [dr]), "BASE")
+	check("  other tooltips (crew skill, weapons): unchanged", [tip.call(&"crew_skill", rock),
+		String(Hooks.filter(&"tooltip", "W", null, &"weapon", {}))], ["BASE", "W"])
+	# The real crew box text through TooltipService (instant request -> resolve runs the filter).
+	TooltipService.manual = true
+	TooltipService.begin_frame(0.0, Vector2(100, 100))
+	TooltipService.request(TooltipText.crew_box(rock, 0), {"instant": true, "kind": &"crew_box",
+		"ctx": {"crew": rock, "index": 0}})
+	var shown: Dictionary = TooltipService.resolve()
+	var txt := String(shown.get("text", ""))
+	check("  TooltipService: health line, then the quirks", [txt.begins_with(TooltipText.crew_box_vanilla(rock, 0)),
+		txt.ends_with(rock_lines)], [true, true])
+	Settings.set_value(cq.QUIRKS_ON, false)
+	check("item off: unchanged", tip.call(&"crew_box", rock), "BASE")
+	Settings.set_value(cq.QUIRKS_ON, true)
+	group("qol_info", false)
+	TooltipService.manual = false
+	TooltipService.begin_frame(0.0)
+
+
+# ---------------------------------------------------------------- instant cloning
+
+## Kills `c` (death animation over) and moves it into its ship's clone queue.
+func _kill_into_queue(s: ShipState, c: CrewMember) -> void:
+	c.hp = 0.0
+	c.dead_time = ClonebayRule.PICKUP_DELAY
+	ClonebayRule.collect_dead(s, [s])
+
+
+func _own_alive(s: ShipState) -> Array:
+	return s.crew.filter(func(x): return x.is_alive() and x.player_owned)
+
+
+func _insta_clone() -> void:
+	print("Instant cloning")
+	var ic: Object = qol.insta_clone
+	var s := ShipState.new("TEST_SHIP_ALL_CLONE", true)
+	var r := RunState.new()
+	r.ship = s
+	r.enemy = {}
+	r.hazard = null
+	qol.insta_heal.set_run(r)
+	var cb := s.sys("clonebay")
+	cb.power = maxi(cb.power, 1)
+	cb.user_power = cb.power
+	var c: CrewMember = _own_alive(s)[0]
+	c.skills["pilot"] = 20
+	_kill_into_queue(s, c)
+	check("dead crew waits in the clone queue, clonebay works", [s.clone_queue.has(c), ic.cloner_ok(s)], [true, true])
+	check("OFF: no hurry, the vanilla timer runs", [ic.check(s, []), ClonebayRule.tick(s, 0.5), cb.timer],
+		[false, null, 0.5])
+	group("qol_insta_clone", true)
+	check("ON: the clone timer is completed", [ic.check(s, []), cb.timer >= cb.timer_goal], [true, true])
+	check("  the next clonebay step clones it", ClonebayRule.tick(s, 0.0) == c, true)
+	check("  vanilla clone: alive, full health, aboard, in the clonebay room, skill loss", [c.is_alive(),
+		c.hp == c.max_hp, s.crew.has(c), c.room == cb.room, int(c.skills.pilot) < 20], [true, true, true, true, true])
+	check("  queue empty: nothing to do", ic.check(s, []), false)
+	# Through the hook: two dead crew -> both back after a few steps (one per step, as the engine clones).
+	var two: Array = _own_alive(s).slice(0, 2)
+	for x in two:
+		_kill_into_queue(s, x)
+	var cmb := Combat.new()
+	var sp := Space.new()
+	add_child(sp)
+	sp.setup(s)
+	cmb.spaces.append(sp)
+	for i in 3:
+		Hooks.emit(&"sim_tick", cmb, 0.016)
+		ClonebayRule.tick(s, 0.016)
+	check("  via sim_tick: a queue of two cloned within a few steps", [s.clone_queue.size(),
+		two.all(func(x): return x.is_alive() and s.crew.has(x))], [0, true])
+	# Each danger, and a clonebay that cannot clone, keeps the normal clone time.
+	var blocked := func() -> Array:
+		cb.timer = 0.0
+		return [ic.check(s, []), cb.timer]
+	var d: CrewMember = _own_alive(s)[0]
+	var room: int = d.room
+	_kill_into_queue(s, d)
+	r.enemy = {"hostile": true, "done": false}
+	check("hostile enemy ship: normal clone time", blocked.call(), [false, 0.0])
+	r.enemy = {}
+	r.hazard = HazardRule.create(HazardRule.Env.SUN, 2, 7, 0)
+	check("dangerous environment: normal clone time", blocked.call(), [false, 0.0])
+	r.hazard = null
+	s.ignite(room, 0)
+	check("fire aboard: normal clone time", blocked.call(), [false, 0.0])
+	s.fires.clear()
+	s.add_breach(room, 0)
+	check("breach aboard: normal clone time", blocked.call(), [false, 0.0])
+	s.breaches.clear()
+	var boarder := s.add_crew("human", false, room)
+	check("intruders aboard: normal clone time", blocked.call(), [false, 0.0])
+	s.crew.erase(boarder)
+	var pw: int = cb.power
+	cb.power = 0
+	cb.user_power = 0
+	check("clonebay unpowered: normal rules", [ic.cloner_ok(s), blocked.call()], [false, [false, 0.0]])
+	cb.power = pw
+	cb.user_power = pw
+	cb.hacked = true
+	check("clonebay actively hacked: normal rules", [ic.cloner_ok(s), blocked.call()], [false, [false, 0.0]])
+	cb.hacked = false
+	var nob := ShipState.new("TEST_SHIP_ALL", true)
+	check("no clonebay: nothing", [ic.cloner_ok(nob), ic.check(nob, [])], [false, false])
+	check("all clear again: hurried and cloned", [ic.check(s, []), ClonebayRule.tick(s, 0.0) == d, d.is_alive()],
+		[true, true, true])
+	group("qol_insta_clone", false)
+	qol.insta_heal.set_run(null)
+	sp.queue_free()
+	cmb.free()
