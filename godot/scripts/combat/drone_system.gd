@@ -198,7 +198,9 @@ static func tick(ship: ShipState, seconds: float) -> void:
 		elif not d.can_be_deployed() and (d.powered or (ship.is_player and d.deployed)):
 			recall(ship, d)  # step 5
 		if d.crew != null:
-			d.crew.frozen = not d.powered
+			if d.crew.frozen == d.powered:
+				d.crew.set_drone_powered(d.powered)  # CrewDrone::SetPowered (power up / down animation)
+			d.crew.tick_drone_power(seconds)
 			if d.hack_level >= 2:
 				d.crew.stun = maxf(d.crew.stun, 0.5)
 	check_max_power(ship)

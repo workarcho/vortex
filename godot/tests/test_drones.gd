@@ -94,6 +94,7 @@ func _run() -> void:
 	test_super_shield()
 	test_hull_repair()
 	test_crew_drones()
+	test_crew_drone_power_anim()
 	test_boarding_pod()
 	test_ion_boarder_anim()
 	test_recall_and_ai()
@@ -537,6 +538,37 @@ func test_crew_drones() -> void:
 	check("crew drones cannot teleport", TeleporterRule.can_teleport(p, b), false)
 
 
+func test_crew_drone_power_anim() -> void:
+	print("\nCrew drone power up / down animations (CrewDrone::SetPowered / OnLoop)")
+	var p := drone_ship(["BATTLE"])
+	var e := enemy()
+	var cb := make_combat(p, e)
+	var d := p.drones[0]
+	DroneSystemRule.power_drone(p, d)
+	var c := d.crew
+	check("deployed: powerUp starts (it unfolds)", [c.power_up, c.frozen], [0.0, false])
+	run_combat(cb, 0.5)
+	check("  half way after 0.5 s", roundi(c.power_up * 10.0), 5)
+	run_combat(cb, 0.6)
+	check("  done after 1 s", c.power_up, -1.0)
+	c.place(p, c.room, p.graph.find_slot(c.room, c))
+	DroneSystemRule.depower_drone(p, d)
+	run_combat(cb, 0.05)
+	check("depowered: frozen, powerDown running", [c.frozen, c.power_down_run, c.power_down < 0.2],
+		[true, true, true])
+	run_combat(cb, 1.0)
+	check("  held on its last frame (folded, facing front)", [c.power_down, c.power_down_run], [1.0, false])
+	DroneSystemRule.power_drone(p, d)
+	run_combat(cb, 0.3)
+	check("repowered: powerUp runs (0.3 s in)", [c.frozen, roundi(c.power_up * 10.0)], [false, 3])
+	DroneSystemRule.depower_drone(p, d)
+	run_combat(cb, 0.1)
+	check("depowered mid-unfold: powerUp plays backwards, powerDown stays stopped",
+		[c.power_up_rev, roundi(c.power_up * 10.0), c.power_down_run], [true, 2, false])
+	run_combat(cb, 0.3)
+	check("  reversed powerUp ends; the held powerDown frame shows", [c.power_up, c.power_down], [-1.0, 1.0])
+
+
 func test_boarding_pod() -> void:
 	print("\nBoarding drone (§9)")
 	var p := drone_ship(["BOARDER"])
@@ -558,6 +590,16 @@ func test_boarding_pod() -> void:
 	check("  150 HP, x1.2", [c.max_hp, c.damage_mult()] if c else [], [150.0, 1.2])
 	check("  in a system room", c != null and e.system_in_room(c.room) != null, true)
 	check("impact breach", e.breaches.size() > breaches_before, true)
+	# Impact explosion (BoarderPodDrone::OnLoop: smallExplosion + SpaceDrone::explosion = explosion_random).
+	var ex := d.explosion_anim()
+	var big := ["explosion_big2", "explosion_big3", "explosion_big4"].map(func(n): return FtlData.anim(n).texture)
+	check("impact explosion started: explosion_random (explosion_big2..4, 64 px, 0.75 s)",
+		[d.boom > 0.0, big.has(ex.get("texture")), ex.frames[0].size, d.explosion_time()],
+		[true, true, Vector2(64, 64), 0.75])
+	check("  pod not hittable, still delivered while it plays", [d.in_space(), d.pod_phase], [false, 2])
+	run_combat(cb, 0.8)
+	check("  explosion over after 0.75 s; pod stays alive with its boarder", [d.boom, d.deployed, d.dead],
+		[-1.0, true, false])
 	c.hp = 0.0
 	run_combat(cb, 0.1)
 	check("boarder killed: pod destroyed, 10 s rebuild", [d.deployed, d.rebuilding()], [false, true])

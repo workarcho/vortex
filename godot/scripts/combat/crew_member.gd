@@ -113,6 +113,12 @@ var last_shots_fired := 0  # visual/sound only: shots_fired seen last frame
 var drone_kind := ""
 var drone: RefCounted = null  # the Drone of the drone system that owns this crew drone
 var frozen := false  # crew drone whose drone is unpowered: frozen in place, no task (CrewDrone::SetPowered)
+# CrewDrone powerUp / powerDown animations (<race>_power_up / _power_down, 1.0 s; CrewDrone::SetPowered / OnLoop /
+# OnRender): progress 0..1. power_up < 0 = not running; power_down holds its frame once stopped.
+var power_up := -1.0
+var power_up_rev := false  # powerUp running in reverse (depowered while it was still unfolding)
+var power_down := 1.0
+var power_down_run := false
 # Ion boarding drone (IonDroneAnimation, rules/drones.md §9 "Ion boarding drone animation"; CrewCombat.update_ion_drone):
 var ion_timer := 0.0  # shootTimer currTime (6 s goal, looping); runs only while idle in status 7
 var ion_charge := -1.0  # ionAnimation (boarder_ion_ion, 1 s) time since its start; -1 = not running
@@ -268,6 +274,7 @@ func check_low_health_sound(old_hp: float) -> void:
 const DRONE_HP := {"repair": 25.0, "battle": 150.0, "boarder": 150.0, "boarder_ion": 125.0}
 ## Damage multiplier of fighting drones (BattleDrone / BoarderDrone 1.2).
 const DRONE_DAMAGE := {"battle": 1.2, "boarder": 1.2}
+const DRONE_POWER_ANIM_TIME := 1.0  # s: repair / battle / boarder_ion _power_up and _power_down (animations.xml)
 
 
 ## Turns this crew member into a crew drone of the given kind (health, animations).
@@ -277,6 +284,42 @@ func make_drone(kind: String) -> void:
 	max_hp = DRONE_HP.get(kind, 100.0)
 	hp = max_hp
 	reset_ion_anim()
+
+
+## CrewDrone::SetPowered on a change of power (`frozen` = not powered). Powering: powerUp starts (or keeps
+## running forward) unless powerDown is still running (then powerDown is reversed, invisible while powered, and
+## powerUp stops). Depowering: powerDown starts (continues if running) unless powerUp is running (then powerUp
+## plays backwards, powerDown stops and keeps its frame).
+func set_drone_powered(on: bool) -> void:
+	if on:
+		if not power_down_run:
+			if power_up < 0.0:
+				power_up = 0.0
+			power_up_rev = false
+		else:
+			power_up = -1.0
+	elif power_up >= 0.0:
+		power_up_rev = true
+		power_down_run = false
+	else:
+		if not power_down_run:
+			power_down = 0.0
+		power_down_run = true
+	frozen = not on
+
+
+## CrewDrone::OnLoop: powerUp advances while running (any place); powerDown only while unpowered and standing at
+## its final goal; each stops when done (powerDown then holds its last frame).
+func tick_drone_power(seconds: float) -> void:
+	var step := seconds / DRONE_POWER_ANIM_TIME
+	if power_up >= 0.0:
+		power_up += -step if power_up_rev else step
+		if power_up >= 1.0 or power_up < 0.0:
+			power_up = -1.0
+	elif frozen and power_down_run and not is_walking():
+		power_down = minf(power_down + step, 1.0)
+		if power_down >= 1.0:
+			power_down_run = false
 
 
 ## IonDroneAnimation::Restart (deploy): shoot timer restarted, charge stopped, ionEffect 0.

@@ -8,7 +8,8 @@ extends RefCounted
 ##   defence / anti-drone: _base body + _gun (unpowered) / _gun_on / _gun_charged (ready) turret on the aim;
 ##   shield drone: drone_shield_off / _charged + _glow while charging;
 ##   boarding pod: the boarder's first walk frame + boarder_engine.png flame.
-## Stunned drones spin; a destroyed drone plays explosion1.
+## Stunned drones spin; a destroyed drone, and a boarding pod at impact, play the drone's explosion
+## (SpaceDrone::explosion = explosion_random: explosion_big2..4, centred on the drone).
 
 
 static func _tex(name: String) -> Texture2D:
@@ -23,14 +24,19 @@ static func _draw_centered(ci: CanvasItem, tex: Texture2D, at: Vector2, deg: flo
 	ci.draw_set_transform(Vector2.ZERO, 0.0)
 
 
+## SpaceDrone::OnRender while the explosion runs: the frame at progress (1 - left / time), centred on the drone.
+static func _draw_explosion(ci: CanvasItem, d: Drone, left: float) -> void:
+	var an := d.explosion_anim()
+	if an.is_empty():
+		return
+	ci.draw_set_transform(d.pos, 0.0)
+	Projectile.draw_anim_frame(ci, an, clampf(1.0 - left / d.explosion_time(), 0.0, 0.999))
+	ci.draw_set_transform(Vector2.ZERO, 0.0)
+
+
 static func draw(ci: CanvasItem, d: Drone) -> void:
 	if d.exploding >= 0.0:
-		var an := FtlData.anim("explosion1")
-		if not an.is_empty():
-			var t := maxf(float(an.time), 0.1)
-			ci.draw_set_transform(d.pos, 0.0)
-			Projectile.draw_anim_frame(ci, an, clampf(1.0 - d.exploding / t, 0.0, 0.999))
-			ci.draw_set_transform(Vector2.ZERO, 0.0)
+		_draw_explosion(ci, d, d.exploding)
 		return
 	var img := String(d.bp.get("drone_image", ""))
 	var body_angle := d.spin if d.stunned() else d.aim_angle
@@ -59,6 +65,9 @@ static func draw(ci: CanvasItem, d: Drone) -> void:
 				_draw_centered(ci, _tex("drone_shield_glow"), d.pos, 0.0, Color(1, 1, 1, a))
 		Drone.Kind.BOARDER:
 			if d.pod_phase == 2:
+				# Delivered: the pod sprite is gone; SpaceDrone::OnRender plays the impact explosion while it runs.
+				if d.boom >= 0.0:
+					_draw_explosion(ci, d, d.boom)
 				return
 			var race := "boarder_ion" if String(d.bp.get("name", "")) == "BOARDER_ION" else "battle"
 			if d.powered and not d.stunned():

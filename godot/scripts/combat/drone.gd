@@ -95,6 +95,8 @@ var fire_ready := false  # bFire
 var lifespan := -1  # shots / repairs left (-1 = infinite)
 var ion_stun := 0.0
 var exploding := -1.0  # s left of the BlowUp animation (-1 = none)
+var boom := -1.0  # s left of a delivered pod's impact explosion (same animation; the drone lives on)
+var _explosion := {}  # SpaceDrone::explosion = "explosion_random" (one of explosion_big2..4, picked once)
 var aim_angle := 0.0  # deg, turret / body aim
 var heading := 0.0  # deg, flight direction (engine flame)
 var spin := 0.0  # deg, stun spin (visual)
@@ -265,6 +267,7 @@ func on_deploy() -> void:
 	dead = false
 	rebuild_on_death = true
 	exploding = -1.0
+	boom = -1.0
 	pause = -1.0
 	extra_pause = 0.0
 	fire_ready = false
@@ -338,6 +341,7 @@ func on_undeploy() -> void:
 	has_target = false
 	ion_stun = 0.0
 	exploding = -1.0
+	boom = -1.0
 	pending_shot = {}
 
 
@@ -377,9 +381,21 @@ func kill(rebuild: bool) -> void:
 func blow_up() -> void:
 	if exploding >= 0.0 or dead:
 		return
-	var an := FtlData.anim("explosion1")
-	exploding = maxf(float(an.get("time", 0.5)), 0.1) if not an.is_empty() else 0.5
+	exploding = explosion_time()
 	FtlData.play("smallExplosion")
+
+
+## The SpaceDrone explosion animation: the ctor loads "explosion_random", i.e. one of explosion_big2..4 (64 px,
+## 0.75 s), chosen once per drone. Drawn centred on the drone instead of its sprite while it runs.
+func explosion_anim() -> Dictionary:
+	if _explosion.is_empty():
+		_explosion = FtlData.anim("explosion_random")
+	return _explosion
+
+
+func explosion_time() -> float:
+	var an := explosion_anim()
+	return maxf(float(an.get("time", 0.75)), 0.1) if not an.is_empty() else 0.75
 
 
 ## Drone::SetHacked (drone system hacked: level 2 stuns; after 2 s, 15 % per whole second to blow up).
@@ -408,6 +424,7 @@ func spawn_crew() -> bool:
 	if not TeleporterRule.place_arrival(owner, c, ds.room if ds else -1):
 		return false
 	crew = c
+	c.power_up = 0.0  # PowerDrone: SetPowered(true) on the unpowered drone starts powerUp (it unfolds)
 	return true
 
 
@@ -497,6 +514,10 @@ func step(f: float) -> void:
 		if exploding < 0.0:
 			kill(true)
 		return
+	if boom >= 0.0:
+		boom -= sec  # BoarderPodDrone::OnLoop updates the impact explosion first (powered or not)
+		if boom < 0.0:
+			boom = -1.0
 	if ion_stun > 0.0:
 		ion_stun = maxf(ion_stun - sec, 0.0)
 	match kind:
@@ -800,10 +821,14 @@ func _random_system_room_center(t: ShipState) -> Vector2:
 	return t.room_rect(rooms[rng.randi() % rooms.size()]).get_center()
 
 
-## Impact: the boarder (BoarderDrone / IonDrone) appears in the room hit, which gets a hull breach
-## (DamageTarget with 0 damage and breachChance 10).
+## Impact: explosion, then the boarder (BoarderDrone / IonDrone) appears in the room hit, which gets a hull
+## breach (DamageTarget with 0 damage and breachChance 10).
 func _deliver(tgt: ShipState) -> void:
 	pod_phase = 2
+	# BoarderPodDrone::OnLoop at impact: smallExplosion + the drone's explosion animation (explosion_random)
+	# at the impact point; the pod sprite is no longer drawn (RenderDrone skips a delivered pod).
+	FtlData.play("smallExplosion")
+	boom = explosion_time()
 	var room := tgt.room_at(destination)
 	var c := CrewMember.new("human", owner.is_player)
 	c.make_drone("boarder_ion" if String(bp.get("name", "")) == "BOARDER_ION" else "boarder")

@@ -227,7 +227,7 @@ func _anims_for(race: String) -> Dictionary:
 		for k in ["walk_down", "walk_up", "walk_left", "walk_right", "repair",
 				"type_down", "type_up", "type_left", "type_right",
 				"shoot_down", "shoot_up", "shoot_left", "shoot_right", "punch_down", "punch_up",
-				"fire_down", "fire_up", "fire_left", "fire_right", "death_right", "teleport"]:
+				"fire_down", "fire_up", "fire_left", "fire_right", "death_right", "teleport", "power_up", "power_down"]:
 			a[k] = FtlData.anim(("human" if race == "ghost" else race) + "_" + k)
 		if race == "ghost":
 			a["death_right"] = FtlData.anim("ghost_death")  # bGhost: human strips; dies with the teleport strip
@@ -466,6 +466,25 @@ func _draw_crew_shots() -> void:
 				draw_texture_rect_region(hit_tex, Rect2(p - Vector2(8, 8), Vector2(size, size)), src)
 
 
+## CrewDrone::OnRender: while powerUp runs, its frame (forward, or backward after a depower mid-unfold); else an
+## unpowered drone standing at its goal shows powerDown (running, then held on its last frame: folded up, facing
+## the camera). Both drawn as base + layer1 in the side colour like the body. [] = the normal crew animation.
+func _drone_power_anim(c: CrewMember, anims: Dictionary) -> Array:
+	var key := ""
+	var p := 0.0
+	if c.power_up >= 0.0:
+		key = "power_up"
+		p = c.power_up
+	elif c.frozen and not c.is_walking():
+		key = "power_down"
+		p = c.power_down
+	var an: Dictionary = anims.get(key, {}) if key != "" else {}
+	if an.is_empty():
+		return []
+	var n: int = an.frames.size()
+	return [an, clampi(int(p * n), 0, n - 1), false]
+
+
 ## The animation a living crew member shows this frame (CrewAnimation status): [anim, frame (−1 = running), firefight].
 ## Shared by the normal draw and the life sign (outlineOnly renders the same status / direction / frame).
 func _crew_anim(c: CrewMember, anims: Dictionary) -> Array:
@@ -473,6 +492,10 @@ func _crew_anim(c: CrewMember, anims: Dictionary) -> Array:
 	var anim: Dictionary = anims.get("walk_" + face, {})
 	var frame := 0  # idle: first frame of the facing direction
 	var firefight := false  # CrewAnimation status 4 (fire_<dir>): the extinguisher cloud is drawn
+	if c.is_drone():
+		var pw := _drone_power_anim(c, anims)
+		if not pw.is_empty():
+			return pw
 	if c.drone_kind == "boarder_ion" and CrewCombat.ion_status7(ship, c):
 		return _ion_drone_anim(c, anims, face)
 	var shooting: bool = c.blocking_door >= 0 or c.task == CrewMember.Task.SABOTAGE 		or (c.target != null and not c.is_walking() and not c.shared_spot)
