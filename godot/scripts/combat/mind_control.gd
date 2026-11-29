@@ -48,6 +48,10 @@ static func arm(ship: ShipState) -> String:
 	if ship.mind_blocked and not ship.has_augment(BYPASS_AUG):
 		return "blocked"
 	ship.mind_armed = true
+	# MindSystem::SetArmed(1): iQueuedTarget = iQueuedShip = -1, queuedCrew cleared (re-arming drops the aimed room).
+	ship.mind_queue.clear()
+	ship.mind_queue_room = -1
+	ship.mind_queue_ship = null
 	return "ok"
 
 

@@ -279,6 +279,20 @@ Queued room (target marker)")
 		[0, empty])
 	run_combat(cb, DT)
 	check("  consumed too", p.mind_queue_room, -1)
+	# MindSystem::SetArmed(1) clears iQueuedTarget / iQueuedShip / queuedCrew: re-arm then cancel = nothing queued.
+	p = mind_ship(3)
+	e = enemy()
+	cb = make_combat(p, e)
+	run_combat(cb, DT)
+	r = own(e).room
+	MindRule.arm(p)
+	MindRule.room_clicked(p, e, r)
+	check("aimed again: queued", [p.mind_queue.is_empty(), p.mind_queue_room], [false, r])
+	check("re-arm while queued", MindRule.arm(p), "ok")
+	check("  queue + room dropped", [p.mind_queue.is_empty(), p.mind_queue_room, p.mind_queue_ship], [true, -1, null])
+	p.mind_armed = false  # cancel
+	run_combat(cb, DT)
+	check("  cancelled: nobody controlled", p.mind_in_use, false)
 
 
 func test_free_own_crew() -> void:

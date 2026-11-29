@@ -1157,7 +1157,7 @@ func _set_sensors(n: int) -> void:
 func _on_enemy_room_clicked(room: int, button: int, shift: bool) -> void:
 	if button == MOUSE_BUTTON_RIGHT:
 		weapon_control.disarm()
-		combat.player_tp_armed = TeleporterRule.NONE
+		combat.disarm_teleporter()
 		_disarm_systems()
 	elif button == MOUSE_BUTTON_LEFT and not enemy_space.ship.hostile:
 		# CombatControl: weapons / beams / hacking / mind control never target a non-hostile ship, but the armed
@@ -1301,7 +1301,7 @@ func _input(event: InputEvent) -> void:
 		# right click = depower). If something was armed, crew and system right clicks are skipped.
 		var was_armed := weapons_armed()
 		weapon_control.disarm()
-		combat.player_tp_armed = TeleporterRule.NONE
+		combat.disarm_teleporter()  # DisarmAll -> DisarmTeleporter: an armed teleporter drops its stored command
 		_disarm_systems()
 		if was_armed:
 			if get_viewport().gui_get_hovered_control() is SystemPowerColumn:
@@ -1484,7 +1484,7 @@ func _exit_tree() -> void:
 ## CombatControl::MouseRClick's disarm part: weapons, teleporter, hacking, mind control.
 func _touch_disarm() -> void:
 	weapon_control.disarm()
-	combat.player_tp_armed = TeleporterRule.NONE
+	combat.disarm_teleporter()
 	_disarm_systems()
 
 

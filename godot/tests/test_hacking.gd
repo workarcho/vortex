@@ -113,6 +113,15 @@ func test_launch_and_flight() -> void:
 	HackingRule.arm(p)
 	HackingRule.room_clicked(p, e.sys("shields").room)
 	check("queued (launched next frame)", [p.hack_queued == e.sys("shields"), p.hacking], [true, false])
+	# HackingSystem::SetArmed(true) clears queuedSystem: re-arming while paused drops the aimed system, so a
+	# cancel afterwards (right click / CANCEL = disarm) leaves nothing to launch.
+	check("re-arm while queued", HackingRule.arm(p), "ok")
+	check("  queued system dropped", p.hack_queued == null, true)
+	p.hack_armed = false  # cancel
+	cb._physics_process(DT)
+	check("  cancelled: nothing launched", [p.hacking, p.hack_queued == null], [false, true])
+	HackingRule.arm(p)
+	HackingRule.room_clicked(p, e.sys("shields").room)
 	cb._physics_process(DT)
 	var d := p.hack_drone
 	check("launched: hacking, one drone part spent", [p.hacking, p.drone_parts], [true, parts - 1])

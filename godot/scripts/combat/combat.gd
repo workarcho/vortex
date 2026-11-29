@@ -389,12 +389,22 @@ static func _update_event_arrivals(ship: ShipState, seconds: float) -> void:
 ## Clicking the armed mode again disarms. Returns true if now armed.
 func arm_teleporter(ship: ShipState, mode: int) -> bool:
 	if mode == player_tp_armed or mode == TeleporterRule.NONE:
-		player_tp_armed = TeleporterRule.NONE
+		disarm_teleporter()
 		return false
 	var ok := TeleporterRule.can_send(ship, ship.opponent) if mode == TeleporterRule.SEND \
 		else TeleporterRule.can_receive(ship, ship.opponent)
 	player_tp_armed = mode if ok else TeleporterRule.NONE
 	return ok
+
+
+## CombatControl::DisarmTeleporter (0x565de0): disarm and drop the stored command (teleportCommand.first = -1).
+## DisarmAll / MouseRClick only call it while the teleporter is armed, so a command aimed earlier survives a cancel
+## unless the player re-armed the teleporter first (then the cancel drops it: no way to keep a stale target).
+func disarm_teleporter() -> void:
+	if player_tp_armed == TeleporterRule.NONE:
+		return
+	player_tp_armed = TeleporterRule.NONE
+	player_tp_command = {}
 
 
 ## Armed + click on an enemy room: the command is stored (run on the next unpaused frame).

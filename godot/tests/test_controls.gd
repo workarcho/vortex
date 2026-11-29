@@ -475,6 +475,32 @@ func _targeting_visuals() -> void:
 	main._process(0.0)
 	check("  queue cleared: no marker", main.player_space.target_marks, [])
 
+	print("Re-arm + cancel drops the aimed target (DisarmTeleporter / SetArmed)")
+	var tp := TeleporterRule.SEND
+	var cmd := {"room": room, "mode": tp}
+	var rs := room_scr(en, room)
+	main.combat.player_tp_command = cmd.duplicate()
+	main.combat.player_tp_armed = TeleporterRule.NONE
+	_button(rs, MOUSE_BUTTON_RIGHT, true)
+	_button(rs, MOUSE_BUTTON_RIGHT, false)
+	check("teleporter not armed: right click keeps the stored command", main.combat.player_tp_command, cmd)
+	main.combat.player_tp_armed = tp  # re-armed after aiming
+	_button(rs, MOUSE_BUTTON_RIGHT, true)
+	_button(rs, MOUSE_BUTTON_RIGHT, false)
+	check("re-armed + right click: disarmed, command dropped", [main.combat.player_tp_armed,
+		main.combat.player_tp_command], [TeleporterRule.NONE, {}])
+	main._process(0.0)
+	check("  no marker left", main.enemy_space.target_marks, [])
+	main.combat.player_tp_command = cmd.duplicate()
+	main.combat.player_tp_armed = tp
+	main._touch_disarm()  # touch CANCEL / tap on empty space
+	check("re-armed + touch disarm: command dropped", main.combat.player_tp_command, {})
+	main.combat.player_tp_command = cmd.duplicate()
+	main.combat.player_tp_armed = tp
+	main.combat.arm_teleporter(me, tp)  # clicking the armed button again
+	check("re-armed + same button again: command dropped", [main.combat.player_tp_armed,
+		main.combat.player_tp_command], [TeleporterRule.NONE, {}])
+
 
 ## SystemBox::MouseMove [exe]: clicks need `mouseHover` = the symbol square (loc + 21 < m < loc + 42), the bars only
 ## answer the tooltip (hitBox x + 24, w 15); the cooldown boxes' buttons only take their Button hit boxes.

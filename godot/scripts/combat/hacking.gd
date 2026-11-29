@@ -81,6 +81,7 @@ static func arm(ship: ShipState) -> String:
 	if system(ship).is_power_locked():
 		return "locked"
 	ship.hack_armed = true
+	ship.hack_queued = null  # HackingSystem::SetArmed(true): queuedSystem = null (re-arming drops the aimed target)
 	return "ok"
 
 
