@@ -32,6 +32,14 @@ var _pressed := -1
 var _shown_key := ""
 var hold := false  # main.gd: hidden while the jump-out animation plays (the new location is not built yet)
 var frame_rect := Rect2(ORIGIN + BOX_OFS, Vector2(W, MIN_H))  # the WindowFrame inner rect of the last _draw
+## Touch HIDE / SHOW [ours] (rules/ui_layout_strategy.md "Touch event box HIDE / SHOW"): `peek` = the box is
+## hidden so the player can look at the ships / map behind it; only the SHOW button is drawn, at the HIDE button's
+## spot. Nothing else changes: the run stays modal (paused, the box still covers the frame for input), no choice
+## can be picked until SHOW. Reset whenever another dialog / message is shown.
+var peek := false
+var _peek_pressed := false
+const PEEK_SIZE := Vector2(76, 30)  # the HIDE / SHOW plate (frame px)
+const PEEK_SLOP := 8.0  # extra hit margin around it (touch target)
 
 
 func setup(r: RunState, p: InputProfile) -> void:
@@ -53,10 +61,13 @@ func _process(_d: float) -> void:
 		if key != _shown_key:
 			_shown_key = key
 			_hover = -1
+			peek = false
 			profile.dialog_opened()
 		queue_redraw()
 	else:
 		_shown_key = ""
+		peek = false
+		_peek_pressed = false
 
 
 func _row_at(p: Vector2) -> int:
@@ -66,7 +77,46 @@ func _row_at(p: Vector2) -> int:
 	return -1
 
 
+## Touch profile: the HIDE / SHOW button is offered.
+func peek_enabled() -> bool:
+	return profile != null and profile.is_touch()
+
+
+## HIDE / SHOW plate (this node's coordinates): straddling the frame's top edge near its right end (half over the
+## border, above the first text line), so it stays put when the box is hidden.
+func peek_rect() -> Rect2:
+	return Rect2(Vector2(frame_rect.end.x - PEEK_SIZE.x - 18, frame_rect.position.y - floorf(PEEK_SIZE.y / 2.0)),
+		PEEK_SIZE)
+
+
+func peek_hit(p: Vector2) -> bool:
+	return peek_enabled() and peek_rect().grow(PEEK_SLOP).has_point(p)
+
+
+## HIDE (true) / SHOW (false).
+func set_peek(on: bool) -> void:
+	peek = on and peek_enabled()
+	_hover = -1
+	_pressed = -1
+	queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
+	var pb := event as InputEventMouseButton
+	if pb != null and pb.button_index == MOUSE_BUTTON_LEFT and (peek or peek_hit(pb.position) or _peek_pressed):
+		# HIDE / SHOW: acts on a lift inside the button that also pressed it.
+		accept_event()
+		if pb.pressed:
+			_peek_pressed = peek_hit(pb.position)
+		else:
+			if _peek_pressed and peek_hit(pb.position):
+				set_peek(not peek)
+			_peek_pressed = false
+		_pressed = -1
+		return
+	if peek:
+		accept_event()  # hidden: nothing behind it reacts, no choice hover
+		return
 	if event is InputEventMouseMotion:
 		var i := _row_at(event.position)
 		if i != _hover:
@@ -95,13 +145,17 @@ func _gui_input(event: InputEvent) -> void:
 
 ## Touch window scale (WindowScale, main.gd `_touch_center_windows`): the drawn box, frame art included.
 func touch_group() -> Rect2:
-	return frame_rect.grow(WindowFrame.PAD)
+	var g := frame_rect.grow(WindowFrame.PAD)
+	return g.merge(peek_rect()) if peek_enabled() else g  # the HIDE button pokes out above the frame
 
 
 ## Keys 1â€“9: apply choice n (message boxes: any of them continues). Returns true if handled.
 func key(n: int) -> bool:
 	if not visible:
 		return false
+	if peek:
+		set_peek(false)  # hidden: a key shows the box again, it picks nothing
+		return true
 	if run.phase == RunState.Phase.MESSAGE:
 		profile.message_continue()
 	else:
@@ -111,6 +165,9 @@ func key(n: int) -> bool:
 
 func _draw() -> void:
 	if run == null:
+		return
+	if peek:
+		_draw_peek_button("button_show")  # hidden: only SHOW, the rows of the last draw stay for SHOW
 		return
 	_rows.clear()
 	var body := ""
@@ -231,6 +288,15 @@ func _draw() -> void:
 			var bcol := col * Color(0.75, 0.75, 0.75) if not choices[i][2] else col
 			ResourceBox.draw(self, res, Vector2(tx + widest + 10, cy - ResourceBox.measure(res).y / 2.0), bcol)
 		y += rh
+	if peek_enabled():
+		_draw_peek_button("button_hide")
+
+
+## HIDE / SHOW plate: our own stand-alone TextButton (MenuDraw rim: dark ring, COLOR_BUTTON_ON plate, font 62;
+## COLOR_BUTTON_SELECT while the finger is on it).
+func _draw_peek_button(text_id: String) -> void:
+	MenuDraw.text_button(self, {"rect": peek_rect(), "label": FtlData.tr_id(text_id), "font": 62, "rim": true},
+		_peek_pressed)
 
 
 ## Reward lines outside the resource box [prototype]: only crew rewards without an identity (old callers).

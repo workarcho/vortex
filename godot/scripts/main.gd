@@ -344,6 +344,8 @@ func _run_cli_partb(a: String, p: InputProfile) -> void:
 		run.hazard.timer = maxf(run.hazard.goal - float(v), 0.0)
 	elif a == "--close-dialogs":  # screenshots: dismiss the arrival event (HUD tooltips are inert under it)
 		_debug_close_dialogs()
+	elif a == "--event-hide":  # screenshots (touch): the event box hidden by its HIDE button (once it is shown)
+		get_tree().create_timer(0.5).timeout.connect(func() -> void: event_box.set_peek(true))
 	elif a == "--wait":
 		_debug_close_dialogs()
 		var ok := run.apply(RunIntent.make(RunIntent.WAIT))
@@ -1346,7 +1348,8 @@ func _touch_box_start(p: Vector2) -> bool:
 
 ## A control that acts on a tap is under the screen point (touch UI): PAUSE / CANCEL, + / −, crew boxes / LOCKDOWN
 ## / stations buttons, the top buttons (FTL JUMP, SHIP, STORE, MENU), system power columns and system buttons
-## (doors: its two buttons), weapon / drone boxes, their power rows, AUTOFIRE, and the enemy ship view (targeting).
+## (doors: its two buttons), weapon / drone boxes, their power rows, AUTOFIRE, and the enemy ship view while aiming
+## (`_touch_aiming`; not aiming it is crew ground: boarders can be boxed there).
 ## Tooltip-only art is not (reactor, ship status, labels, frames, pull-out icons, enemy window frame / status),
 ## nor is the player ship view or space. Each piece answers in its own coordinates.
 func _touch_interactive_at(p: Vector2) -> bool:
@@ -1385,7 +1388,15 @@ func _touch_interactive_at(p: Vector2) -> bool:
 			rects.append((panel as WeaponPanel).v_autofire_rect())
 		if WeaponPanel.panel_hit(panel, p, rects):
 			return true
-	return enemy_space.is_visible_in_tree() and enemy_space.get_global_rect().has_point(p)
+	# The enemy ship view acts on a tap only while aiming (something armed, or a beam's first point placed); otherwise
+	# it is crew ground like the player ship view (boarders: drag box / taps, user request 2026-11-30).
+	return _touch_aiming() and enemy_space.is_visible_in_tree() and enemy_space.get_global_rect().has_point(p)
+
+
+## Touch: a tap on the enemy ship view is a target click (weapon / teleporter / hacking / mind control armed, or a
+## beam's first point placed).
+func _touch_aiming() -> bool:
+	return weapons_armed() or weapon_control.beam_ship != null
 
 
 ## Touch mode: extra fingers are ignored (consumed) and non-left mouse buttons reach only the GUI (no crew order,

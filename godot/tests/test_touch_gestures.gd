@@ -173,8 +173,12 @@ func _multi_select(crew: Array) -> void:
 	var wpt := wb.get_global_transform() * (wb.size / 2)
 	check("  over a weapon box: not a box start", main._touch_box_start(wpt), false)
 	var enemy: ShipState = main.enemy_space.ship
-	check("  over the enemy ship view (targeting): not a box start",
+	check("  over the enemy ship view, nothing armed (crew ground): box start OK",
+		main._touch_box_start(room_scr(enemy, enemy.layout.rooms[0].id)), true)
+	main.combat.player_tp_armed = TeleporterRule.SEND
+	check("  over the enemy ship view while aiming (teleporter armed): not a box start",
 		main._touch_box_start(room_scr(enemy, enemy.layout.rooms[0].id)), false)
+	main.combat.player_tp_armed = TeleporterRule.NONE
 	var sb: SystemsBar = main.systems_bar
 	var reactor_pt: Vector2 = sb.get_global_transform() * Vector2(HudLayout.REACTOR_X + 14, HudLayout.REACTOR_BAR_TOP + 3)
 	check("  over the reactor (tooltip only): box start OK", main._touch_box_start(reactor_pt), true)
@@ -450,6 +454,7 @@ func _boarders_on_enemy(enemy: ShipState) -> void:
 	check("non-hostile enemy: the boarder still takes orders", [boarder.target_room, g.last_result], [back, "move"])
 	ai.hostile = was_hostile
 	main.combat._physics_process(1.0 / 60.0)
+	await _boarders_gestures(enemy)
 	# Weapon armed: the tap on the boarder targets (weapon priority), no crew selection.
 	var w := -1
 	for i in me.weapons.size():
@@ -462,6 +467,113 @@ func _boarders_on_enemy(enemy: ShipState) -> void:
 		check("weapon armed: tapping the boarder's room aims, does not select it",
 			[sel(), me.weapons[w].target_ship == enemy], [[], true])
 		main.touch_cancel()
+		me.weapons[w].clear_target()
+	main.touch_cancel()
+
+
+## Held-finger gestures with the TARGET window (user request 2026-11-30): while nothing is armed the enemy ship view
+## is crew ground — held finger + second finger drag boxes the boarders there, a finger held on it / a tap on it
+## count for the − / toggle gestures like anywhere else; while aiming its taps stay target clicks.
+func _boarders_gestures(enemy: ShipState) -> void:
+	print("Boarders: held finger + drag box / − tap / toggle with the TARGET window")
+	main.touch_cancel()
+	main._board(enemy, 1)  # a second boarder
+	cc.update_roster()
+	await get_tree().process_frame
+	var bs: Array = []
+	for i in cc.roster.size():
+		if enemy.crew.has(cc.roster[i]) and CrewControl.controllable(cc.roster[i]):
+			bs.append(i)
+	check("two boarders aboard the enemy", bs.size() >= 2, true)
+	if bs.size() < 2:
+		return
+	for i in bs:
+		cc.roster[i].target_room = cc.roster[i].room  # stand still for the box
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for i in bs:
+		var p := scr(cc.roster[i])
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	lo -= Vector2(14, 14)
+	hi += Vector2(14, 14)
+	var rect: Rect2 = main.enemy_space.get_global_rect()
+	check("  box corners inside the TARGET view", [rect.has_point(lo), rect.has_point(hi)], [true, true])
+	var rest := empty_point(me, free_room(me))
+	_touch(0, rest, true)  # held on the own ship
+	await wait(0.25)
+	finger1(lo, true)
+	drag1(lo + Vector2(5, 5))
+	check("held (own ship) + second finger drag in TARGET: rectangle shown", cc.drag_rect().size, Vector2(5, 5))
+	drag1(hi)
+	finger1(hi, false)
+	await get_tree().process_frame
+	check("  lift: the boarders boxed", [sel(), g.last_result], [bs, "box"])
+	_touch(0, rest, false)
+	_move(TooltipService.OFF_SCREEN)
+	main._touch_selection_tick()
+	check("  selection mode (paused + CANCEL)", state(), [true, true, true])
+	main.touch_cancel()
+	# Held finger resting in the TARGET window (on an empty enemy room) + second finger on the engines column = −1.
+	var er := -1
+	for r in enemy.layout.rooms:
+		var used := false
+		for c in enemy.crew:
+			if c.room == r.id or c.target_room == r.id:
+				used = true
+		if not used:
+			er = r.id
+			break
+	var erest := empty_point(enemy, er)
+	while me.sys("engines").power < 2:
+		me.increase_power("engines")
+	var pw := me.sys("engines").power
+	var col: SystemPowerColumn = main.systems_bar.columns["engines"]
+	var ec: Vector2 = col.get_global_transform() * col.click_rect().get_center()
+	_touch(0, erest, true)
+	await wait(0.25)
+	check("held in TARGET: − shown", main.touch_power.shows_minus(), true)
+	finger1(ec, true)
+	finger1(ec, false)
+	await get_tree().process_frame
+	check("  second finger taps the engines column: −1", me.sys("engines").power, pw - 1)
+	# ... and boxes from the TARGET window too (the held finger there, the second finger drags there).
+	finger1(lo, true)
+	drag1(lo + Vector2(5, 5))
+	drag1(hi)
+	finger1(hi, false)
+	await get_tree().process_frame
+	check("  held in TARGET + drag in TARGET: boarders boxed", sel(), bs)
+	_touch(0, erest, false)
+	_move(TooltipService.OFF_SCREEN)
+	main._touch_selection_tick()
+	check("  held finger's lift in TARGET: selection kept (no click)", sel(), bs)
+	main.touch_cancel()
+	# Held on the own ship, second finger taps a boarder in TARGET = toggle.
+	_touch(0, rest, true)
+	await wait(0.25)
+	for step in [[bs[0], [bs[0]]], [bs[1], [bs[0], bs[1]]], [bs[0], [bs[1]]]]:
+		finger1(scr(cc.roster[step[0]]), true)
+		finger1(scr(cc.roster[step[0]]), false)
+		await get_tree().process_frame
+		check("  held (own ship) + tap boarder %d in TARGET: toggled" % step[0], sel(), step[1])
+	_touch(0, rest, false)
+	_move(TooltipService.OFF_SCREEN)
+	main._touch_selection_tick()
+	main.touch_cancel()
+	# Aiming: the TARGET view is a tap control again (no box), and a tap there still aims.
+	var w := -1
+	for i in me.weapons.size():
+		if me.weapons[i].powered and not me.weapons[i].is_beam():
+			w = i
+	if w >= 0:
+		main.weapon_control.select(w)
+		main._touch_selection_tick()
+		check("weapon armed: TARGET view not a box start", main._touch_box_start(lo), false)
+		tap(room_scr(enemy, er))
+		check("  tap an enemy room: aimed there, disarmed, no selection",
+			[me.weapons[w].target_ship == enemy, me.weapons[w].target_room, main.weapon_control.armed, sel()],
+			[true, er, -1, []])
 		me.weapons[w].clear_target()
 	main.touch_cancel()
 

@@ -3,6 +3,8 @@
      an id already defined by vanilla wins. -->
 <FTL>
 <text name="tooltip_power_mode">Energy Tap: Add or reduce power.\n+ : Tapping a system, weapon or drone adds power. Tapping a powered weapon arms it.\n- : Tapping removes power. Weapons and drones are switched off.\n\nHold a finger on the screen and tap with another finger to remove power.</text>  <!-- Touch power mode toggle (TouchPowerToggle) -->
+<text name="button_hide">HIDE</text>  <!-- Touch event box: hide it to look at the ships (EventBox.peek) -->
+<text name="button_show">SHOW</text>  <!-- Touch event box: show it again -->
 <text name="fold_layout">Unfolded Screen Layout: \1</text>  <!-- Options window, GAMEPLAY, touch only (GameOptions.fold_layout) -->
 <text name="fold_layout_split">Split</text>
 <text name="fold_layout_pan">Pan</text>

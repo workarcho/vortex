@@ -180,6 +180,48 @@ func _canvas(c: CanvasItem, local: Vector2) -> Vector2:
 	return c.get_global_transform_with_canvas() * local
 
 
+## Touch event box HIDE / SHOW (EventBox.peek): HIDE hides the box (only SHOW drawn, same spot), the run stays as it
+## is (dialog pending, choices dead, keys only show it again); SHOW brings it back. PC: no button, group unchanged.
+func _event_peek(eb: EventBox, r: RunState, touch: bool) -> void:
+	var frame_g := eb.frame_rect.grow(WindowFrame.PAD)
+	if not touch:
+		check("PC: no HIDE button, group = the frame", [eb.peek_enabled(), eb.touch_group()], [false, frame_g])
+		return
+	print("Event box HIDE / SHOW")
+	check("touch: HIDE offered, its plate in the scaled group", [eb.peek_enabled(),
+		eb.touch_group().encloses(eb.peek_rect())], [true, true])
+	check("  plate over the frame's top edge, right part", [eb.peek_rect().position.y < eb.frame_rect.position.y,
+		eb.peek_rect().end.y > eb.frame_rect.position.y, eb.peek_rect().get_center().x > eb.frame_rect.get_center().x],
+		[true, true, true])
+	var state := "%s|%d|%d" % [str(r.dialog.hash()), r.phase, r.messages.size()]
+	var btn := _canvas(eb, eb.peek_rect().get_center())
+	_tap(btn)
+	await frames(2)
+	check("tap HIDE: hidden (peek), the box node still up (modal)", [eb.peek, eb.visible, r.modal()], [true, true, true])
+	var row: Rect2 = eb._rows[0][0]
+	_tap(_canvas(eb, row.get_center()))
+	_tap(_canvas(eb, row.get_center()))
+	await frames(2)
+	check("  taps where the choice was: nothing picked / highlighted", ["%s|%d|%d" % [str(r.dialog.hash()), r.phase,
+		r.messages.size()], r.highlighted], [state, -1])
+	check("  key 1 while hidden: shows the box, picks nothing", [eb.key(0), eb.peek,
+		"%s|%d|%d" % [str(r.dialog.hash()), r.phase, r.messages.size()]], [true, false, state])
+	_tap(btn)
+	await frames(2)
+	check("HIDE again", eb.peek, true)
+	_push("move", btn)
+	_push("down", btn)
+	_push("up", btn + Vector2(0, 200))  # lifted off the button: no toggle
+	await frames(2)
+	check("  press on SHOW, lift elsewhere: still hidden", eb.peek, true)
+	_tap(btn)
+	await frames(2)
+	check("tap SHOW: shown again, same dialog", [eb.peek, "%s|%d|%d" % [str(r.dialog.hash()), r.phase,
+		r.messages.size()]], [false, state])
+	check("  same scale / group hidden or not (SHOW at the HIDE spot)", eb.touch_group().has_point(
+		eb.peek_rect().get_center()), true)
+
+
 ## The group's canvas rect and whether it is centred / on the canvas.
 func _placed(name: String, c: Control, g: Rect2, k: float, anchor_x := NAN) -> void:
 	var vis := c.get_viewport().get_visible_rect().size
@@ -217,7 +259,8 @@ func _scene(mode: String, canvas: Vector2i) -> void:
 		check("PC: event box ×1 at the origin", [eb.scale, eb.position], [Vector2.ONE, Vector2.ZERO])
 	near("tooltip box follows the top window", TooltipService.window_scale, k)
 	main.profile.dialog_opened_at = -100.0  # past the touch guard
-	var before := "%s|%d|%d" % [str(run.dialog.hash()), run.phase, run.messages.size()]
+	await _event_peek(eb, run, touch)
+	var before :="%s|%d|%d" % [str(run.dialog.hash()), run.phase, run.messages.size()]
 	var row: Rect2 = eb._rows[0][0]
 	_tap(_canvas(eb, row.get_center()))
 	await frames(2)
