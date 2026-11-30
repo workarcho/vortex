@@ -9,7 +9,7 @@ extends Node2D
 ## blueprint name of the hangar list), --hangar-type=0|1|2, --hangar-difficulty=easy|normal|hard, --hangar-ae=0|1,
 ## --hangar-hide-rooms (HIDE ROOMS), --hangar-start (press START), --hangar-list[=TYPE] (open the ship list), --menu-options (FTL options window),
 ## --menu-stats[=L,R] (stats screen pages), --demo-profile (in-memory PlayerProfile.demo(), nothing saved),
-## --input=pc|touch, --screenshot=<png> [--wait=s], --mute, --debug,
+## --menu-data-notice (the one-time data-moved notice, nothing marked), --input=pc|touch, --screenshot=<png> [--wait=s], --mute, --debug,
 ## --data-setup (open the first-run "Select ftl.dat" screen even with data; also shown whenever FtlData has none).
 
 const MAIN_SCENE := "res://main.tscn"
@@ -40,6 +40,10 @@ var vanilla_options: VanillaOptionsView  # FTL's options window (Options button)
 var stats_view: StatsView  # ScoreKeeper (Stats button)
 var confirm_layer: Control  # ConfirmWindow `confirm_new_game` (New Game with a save present) + its click catcher
 var confirm: ConfirmWindow
+## [ours] One-time "Your data was moved from 'FTL Proto' to 'Vortex'." notice (UserDataMigration; single CONFIRM button)
+## + its click catcher. Shown over the menu when the notice is pending; closing it marks it shown.
+var notice_layer: Control
+var notice: ConfirmWindow
 var toast: Label
 var _toast_t := 0.0
 var debug_layer: CanvasLayer
@@ -148,6 +152,7 @@ func _build() -> void:
 	hud_root.add_child(stats_view)
 	stats_view.setup(title)
 	_build_confirm()
+	_build_notice()
 	credits = CreditScreen.new()
 	credits.visible = false
 	hud_root.add_child(credits)
@@ -225,6 +230,38 @@ func _build_confirm() -> void:
 			confirm.click(confirm.get_transform().affine_inverse() * e.position))
 
 
+## [ours] Data-moved notice (UserDataMigration.notice_pending: the PC user data folder was moved from
+## app_userdata\FTL Proto after the rename). A ConfirmWindow with one CONFIRM button; every click goes to it, Esc
+## closes it too. Closing marks the notice shown, so it appears once.
+func _build_notice() -> void:
+	notice_layer = Control.new()
+	notice_layer.size = HudLayout.FRAME
+	notice_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	notice_layer.visible = false
+	hud_root.add_child(notice_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.size = HudLayout.FRAME
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_layer.add_child(dim)
+	notice = ConfirmWindow.new("data_migrated_notice", 300)
+	notice.yes_id = "button_confirm"
+	notice.no_id = ""  # a notice: CONFIRM closes it
+	notice.touch = touch
+	notice_layer.add_child(notice)
+	notice.answered.connect(func(_yes: bool) -> void: close_notice())
+	notice_layer.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			notice.click(notice.get_transform().affine_inverse() * e.position))
+	notice_layer.visible = UserDataMigration.notice_pending()
+
+
+func close_notice() -> void:
+	if notice_layer != null and notice_layer.visible:
+		notice_layer.visible = false
+		UserDataMigration.mark_notice_shown()
+
+
 ## Touch UI: every screen keeps its 1280×720 layout, centred in the visible canvas (HudLayout.frame_offset; the
 ## views hit-test in local coordinates, so moving them is enough). PC: never called (frame at the origin).
 func _center_frame() -> void:
@@ -286,6 +323,10 @@ func toggle_debug() -> void:
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE and notice_layer != null and notice_layer.visible:
+		close_notice()
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE and confirm_layer != null 			and confirm_layer.visible:
 		confirm_layer.visible = false
 		title.apply(TitleState.make(TitleState.NEW_GAME_CONFIRM, 0))
@@ -448,6 +489,8 @@ func _handle_cli(args: PackedStringArray) -> void:
 				profile_view.activate(v)
 		elif a == "--menu-options":
 			vanilla_options.show_screen()
+		elif a == "--menu-data-notice":  # [ours] the data-moved notice (screenshots; nothing is marked)
+			notice_layer.visible = true
 		elif a == "--menu-stats" or a.begins_with("--menu-stats="):
 			stats_view.open()
 			if a.begins_with("--menu-stats="):  # --menu-stats=L,R: left page 0/1, right page 0/1

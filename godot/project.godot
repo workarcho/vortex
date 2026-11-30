@@ -10,12 +10,13 @@ config_version=5
 
 [application]
 
-config/name="FTL Proto"
+config/name="Vortex"
 run/main_scene="res://frame_host.tscn"
 config/features=PackedStringArray("4.7")
 
 [autoload]
 
+UserDataMigration="*res://scripts/run/user_data_migration.gd"
 Hooks="*res://scripts/mod/hooks.gd"
 Settings="*res://scripts/mod/settings.gd"
 FtlData="*res://scripts/ftl_data.gd"

@@ -74,7 +74,7 @@ def git_rev():
 def project_json():
     return {
         "contentrating": "Everyone",
-        "description": "Two AI ships fight each other forever (FTL Proto autobattle demo, local build).",
+        "description": "Two AI ships fight each other forever (Vortex autobattle demo, local build).",
         "file": "index.html",
         "title": TITLE,
         "type": "web",

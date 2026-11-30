@@ -24,6 +24,10 @@ panning layout for unfolded foldables, and crisp text on any PC resolution.
 
 Android 8+ is required. The Windows version needs no installation: unzip and run.
 
+Earlier versions were called *FTL Proto*. On PC the first start of Vortex moves your profiles, saves, options and
+unpacked data from `%APPDATA%\Godot\app_userdata\FTL Proto\` to `%APPDATA%\Godot\app_userdata\Vortex\` (once, and
+only when the new folder holds no data yet). On Android nothing changes: it is the same app.
+
 ### Touch controls
 
 - **Tap** acts as a click. Aiming a weapon or moving crew pauses the game until you pick a target (PAUSE / CANCEL).
@@ -43,7 +47,7 @@ The PC version can turn its autobattle demo (two AI ships fighting forever, mute
 
 1. In the main menu, click **CREATE HTML WALLPAPER** (bottom left). The first time it builds the wallpaper from
    the `web-wallpaper/` folder shipped next to the game and your FTL data (a few seconds), then opens its folder:
-   `%APPDATA%\Godot\app_userdata\FTL Proto\wallpaper\Vortex Autobattle\`. Later clicks just open the folder (it is
+   `%APPDATA%\Godot\app_userdata\Vortex\wallpaper\Vortex Autobattle\`. Later clicks just open the folder (it is
    rebuilt after a game update).
 2. In Wallpaper Engine: **Create Wallpaper** → choose `index.html` in that folder.
 3. The wallpaper's settings have margin sliders to keep the battle clear of desktop icons and the taskbar, and an

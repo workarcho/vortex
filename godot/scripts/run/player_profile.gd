@@ -11,7 +11,7 @@ extends RefCounted
 ## (ScoreKeeper::AddTopScore: equal scores keep the older one first).
 
 const VERSION := 1
-const KIND := "ftl-proto-profile"
+const KIND := "ftl-proto-profile"  # from the old name "FTL Proto": kept so existing profiles stay valid
 const TOP_MAX := 5
 const STAT_COUNT := 4  # ScoreKeeper.Stat: ships, beacons, scrap, crew
 ## Crew records (ScoreKeeper crewStats): text ids of the Stats screen rows.

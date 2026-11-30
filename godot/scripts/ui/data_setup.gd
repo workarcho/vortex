@@ -1,5 +1,5 @@
 extends Control
-## First-run data setup (data_setup.tscn). FTL Proto ships nothing from FTL: when FtlData finds no usable data folder
+## First-run data setup (data_setup.tscn). Vortex ships nothing from FTL: when FtlData finds no usable data folder
 ## (or the one in user:// is incomplete), title.gd opens this screen. The player selects their own `ftl.dat` with the
 ## system file picker; it is unpacked into user://ftl-data (DatExtractor, a few entries per frame so the progress bar
 ## moves), FtlData.reload() picks it up and the title screen loads.

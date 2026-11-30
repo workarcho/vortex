@@ -15,7 +15,7 @@ extends RefCounted
 ## "" on success. Files go to `dst + ".part"` first and are renamed to `dst` only once every entry was written and
 ## the archive validated, plus a marker file (MARKER) that FtlData.data_problem() checks. `run()` does it all at once.
 
-const MARKER := ".ftlproto_extracted"
+const MARKER := ".ftlproto_extracted"  # from the old name "FTL Proto": kept so folders extracted before stay valid
 ## Entries every FTL archive we can use must contain (also checked on the extracted folder at startup).
 const REQUIRED := ["data/blueprints.xml", "data/sounds.xml"]
 const MAX_ENTRIES := 200000

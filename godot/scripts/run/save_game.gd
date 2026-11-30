@@ -15,7 +15,7 @@ extends RefCounted
 ## ScoreKeeper::Save's ae_prof.new.sav.
 
 const VERSION := 1
-const KIND := "ftl-proto-run"
+const KIND := "ftl-proto-run"  # from the old name "FTL Proto": kept so existing saves stay valid
 ## RunState variables not saved: rebuilt (ship, engine, mgmt), debug (log) or open-window state (vanilla loads
 ## into the game with no window open; the event box / messages are kept).
 const RUN_SKIP := ["ship", "engine", "mgmt", "log", "map_open", "leave_crew_open", "choosing_sector",

@@ -37,4 +37,5 @@
 <text name="wallpaper_opened">Wallpaper folder: \1</text>
 <text name="wallpaper_no_template">This build has no wallpaper template (web-wallpaper folder next to the game).</text>
 <text name="wallpaper_failed">Could not create the wallpaper: \1</text>
+<text name="data_migrated_notice">Your data was moved from 'FTL Proto' to 'Vortex'.</text>  <!-- Main menu, once, PC: user data folder moved after the rename (UserDataMigration) -->
 </FTL>
