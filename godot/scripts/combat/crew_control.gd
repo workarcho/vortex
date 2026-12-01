@@ -411,11 +411,17 @@ func hotkey(keycode: int, shift := false) -> bool:
 # ------------------------------------------------------------------ special power (crystal lockdown)
 
 const POWER_BUTTON := Vector2(64, 14)  # LOCKDOWN button at (box.x + w + 11, box.y + 7), shown on hover
+## Touch UI (ours): the LOCKDOWN button fills the whole header slot of the skill panel — inside its outlines, from
+## the inner divider (box.x + w + 5) to the right edge (skill panel right − 2), below the top outline to just above
+## the first skill row; same centre as the vanilla 64×14 button.
+const TOUCH_POWER_SLOT := Rect2(5, 3, 76, 22)
 
 
-## LOCKDOWN button of crew box i (only meaningful for crew with a power).
+## LOCKDOWN button of crew box i (only meaningful for crew with a power). Touch: the whole header slot.
 func power_button_rect(i: int) -> Rect2:
 	var r := box_rect(i)
+	if TooltipService.touch:
+		return Rect2(r.position + Vector2(r.size.x, 0) + TOUCH_POWER_SLOT.position, TOUCH_POWER_SLOT.size)
 	return Rect2(r.position + Vector2(r.size.x + 11, 7), POWER_BUTTON)
 
 

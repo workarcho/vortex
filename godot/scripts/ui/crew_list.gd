@@ -134,39 +134,58 @@ func _draw_box(i: int, c: CrewMember, font: Font) -> void:
 	if i == skill_box:
 		_draw_skills(i, c, font)  # hovered: the skill shape replaces the box frame
 	else:
-		_box_frame(r, col)
+		_box_frame(r, col, c.has_power())
 	if c.has_power():
 		_draw_power(i, c, r, col)
 	_box_body(i, c, r)
 
 
-## Crew with a special power (crystal, CrewBox::OnRender): box widened 2 px to the left, a divider at x + 5 and the
-## ion-blue 4 px cooldown bar on the left edge (x − 1, height ∝ charge); the LOCKDOWN button while the skill shape
-## is shown (64×14 at x + w + 11, y + 7; active only while the power is ready).
+## Crew with a special power (crystal; CrewBox ctor @ 00500840 / OnRender @ 00504240): the 2 px divider at x + 5
+## (part of boxOutline / skillBoxOutline, the left edge itself moved out by `_frame_left`) and the COLOR_BLUE_ION
+## 4 px cooldown bar (x − 1, bottom at y + h − 3, height int(charge · (h − 6))); while the skill shape is shown,
+## the LOCKDOWN TextButton (`_draw_power_button`).
 func _draw_power(i: int, c: CrewMember, r: Rect2, col: Color) -> void:
-	draw_line(Vector2(r.position.x - 1, r.position.y), Vector2(r.position.x - 1, r.end.y), col, 2)
 	draw_line(Vector2(r.position.x + 5, r.position.y), Vector2(r.position.x + 5, r.end.y), col, 2)
-	var h := roundf((r.size.y - 4) * c.power_fraction())
-	if h > 0.0:
-		draw_rect(Rect2(r.position.x - 1, r.end.y - 2 - h, 4, h), FtlColors.BLUE)
-	if i != skill_box:
-		return
+	var h := floorf((r.size.y - 6) * c.power_fraction())
+	if h >= 1.0:
+		draw_rect(Rect2(r.position.x - 1, r.end.y - 3 - h, 4, h), FtlColors.BLUE)
+	if i == skill_box:
+		_draw_power_button(i, c)
+
+
+## CrewBox::powerButton: a plain TextButton (ctor: OnInit(pos (x + w + 11, y + 7), size 64×14, cornerInset 2,
+## label `button_lockdown`, font 61); CrewBox::OnLoop SetActive(power ready)): TextButton::OnRender @ 00577750 /
+## InitColors @ 00575010 — the stepped-corner plate in COLOR_BUTTON_OFF while inactive, COLOR_BUTTON_ON when ready,
+## COLOR_BUTTON_SELECT when ready and hovered, all α 1; label centred in COLOR_BUTTON_TEXT (MenuDraw.text_button).
+## No base image, no outline. Touch: the same button stretched over the whole header slot (power_button_rect).
+func _draw_power_button(i: int, c: CrewMember) -> void:
 	var b := control.power_button_rect(i)
 	var ready := c.power_ready() and c.is_alive()
 	var hover := ready and b.has_point(control.to_list(TooltipService.pointer()))
-	var bc := Color.WHITE if hover else (FtlColors.BLUE if ready else Color8(110, 110, 110))
-	draw_rect(b, Color(0, 0, 0, 0.6))
-	FtlColors.draw_bar_outline(self, b, bc, 1.0)
-	HudDraw.text(self, 6, HudDraw.txt("button_lockdown"), Vector2(b.position.x + b.size.x / 2, b.position.y + 2),
-		bc, 1)
+	MenuDraw.text_button(self, {"rect": b, "label": HudDraw.txt("button_lockdown"), "font": 61, "corner": 2,
+		"state": "on" if ready else "off"}, hover)
 
 
-func _box_frame(r: Rect2, col: Color) -> void:
-	draw_rect(r, Color(col, 0.25))
-	# 2 px outline lines (top y+1, bottom y+h-1, left x+1, right x+w-1)
-	draw_line(Vector2(r.position.x, r.position.y + 1), Vector2(r.end.x, r.position.y + 1), col, 2)
-	draw_line(Vector2(r.position.x, r.end.y - 1), Vector2(r.end.x, r.end.y - 1), col, 2)
-	draw_line(Vector2(r.position.x + 1, r.position.y), Vector2(r.position.x + 1, r.end.y), col, 2)
+## Left x of a crew box's outline (boxOutline / skillBoxOutline start, CrewBox ctor): x, or x − 4 for a crew with
+## a special power (its left edge line then runs at x − 3, outside the cooldown bar).
+static func _frame_left(r: Rect2, power: bool) -> float:
+	return r.position.x - (4.0 if power else 0.0)
+
+
+## Left x of a crew box's fill (boxBackground / skillBoxBackground): x, or x − 2 with a special power.
+static func _fill_left(r: Rect2, power: bool) -> float:
+	return r.position.x - (2.0 if power else 0.0)
+
+
+## CrewBox boxBackground (state colour α 0.25) + boxOutline (2 px lines, state colour α 1): top y + 1 and bottom
+## y + h − 1 from the frame left to x + w, left at frame left + 1, right at x + w − 1.
+func _box_frame(r: Rect2, col: Color, power := false) -> void:
+	var lx := _frame_left(r, power)
+	var fx := _fill_left(r, power)
+	draw_rect(Rect2(fx, r.position.y, r.end.x - fx, r.size.y), Color(col, 0.25))
+	draw_line(Vector2(lx, r.position.y + 1), Vector2(r.end.x, r.position.y + 1), col, 2)
+	draw_line(Vector2(lx, r.end.y - 1), Vector2(r.end.x, r.end.y - 1), col, 2)
+	draw_line(Vector2(lx + 1, r.position.y), Vector2(lx + 1, r.end.y), col, 2)
 	draw_line(Vector2(r.end.x - 1, r.position.y), Vector2(r.end.x - 1, r.end.y), col, 2)
 
 
@@ -268,19 +287,31 @@ static func draw_tailless_box(ci: CanvasItem, at: Vector2) -> void:
 		Rect2(0, 0, 40, BOX_GLOW_H))
 
 
-## Crew box hover = the "skill" shape (CrewBox::OnRender, rules/tooltips.md §6): box ∪ skill panel
-## (box.x + 84, box.y, 85, 146) filled with the state colour at α 0.25 and outlined at α 1, six RenderSkill rows.
+## Crew box hover = the "skill" shape (CrewBox::OnRender @ 00504240, rules/tooltips.md §6). CrewBox ctor
+## @ 00500840: skillBox = (x + w − 2, y, 85, 146 / 170 with a power). skillBoxBackground = GL_CreateMultiRectPrimitive
+## of two rects in white (1, 1, 1, 1) — (fill left, y, x + w + 83 − fill left, h) and the column under the box row
+## (x + w + 3, y + h, 80, skill h − h) — drawn with GL_RenderPrimitiveWithColor(state colour, α 0.25) (@ 00595510:
+## tint × colour × primitive colour, so a translucent state-colour fill; NOT opaque). skillBoxOutline =
+## GL_CreateMultiLinePrimitive(white, width 2), drawn with (state colour, α 1): top y + 1 (frame left → skill right
+## − 1), box-row bottom y + h − 1 (frame left → x + w + 5), left at frame left + 1, the inner edge x + w + 4 (y + h →
+## skill bottom), bottom skill bottom − 1 (x + w + 3 → skill right), right skill right − 1. Six RenderSkill rows.
 func _draw_skills(i: int, c: CrewMember, _font: Font) -> void:
 	var r := control.box_rect(i)
 	var col := state_color(c)
 	var p := r.position
-	var sk := skill_rect(r, c.has_power())
-	draw_rect(Rect2(sk.position, Vector2(sk.size.x, sk.size.y)), Color(col, 0.25))
-	draw_rect(Rect2(p, Vector2(sk.position.x - p.x, r.size.y)), Color(col, 0.25))
-	var pts := PackedVector2Array([p + Vector2(1, 1), Vector2(sk.end.x - 1, p.y + 1), sk.end - Vector2(1, 1),
-		Vector2(sk.position.x + 1, sk.end.y - 1), Vector2(sk.position.x + 1, r.end.y - 1), Vector2(p.x + 1, r.end.y - 1),
-		p + Vector2(1, 1)])
-	draw_polyline(pts, col, 2.0)
+	var power := c.has_power()
+	var sk := skill_rect(r, power)
+	var lx := _frame_left(r, power)
+	var fx := _fill_left(r, power)
+	var fill := Color(col, 0.25)
+	draw_rect(Rect2(fx, p.y, sk.end.x - fx, r.size.y), fill)
+	draw_rect(Rect2(r.end.x + 3, r.end.y, sk.end.x - (r.end.x + 3), sk.size.y - r.size.y), fill)
+	draw_line(Vector2(lx, p.y + 1), Vector2(sk.end.x - 1, p.y + 1), col, 2)
+	draw_line(Vector2(lx, r.end.y - 1), Vector2(r.end.x + 5, r.end.y - 1), col, 2)
+	draw_line(Vector2(lx + 1, p.y), Vector2(lx + 1, r.end.y), col, 2)
+	draw_line(Vector2(r.end.x + 4, r.end.y), Vector2(r.end.x + 4, sk.end.y), col, 2)
+	draw_line(Vector2(r.end.x + 3, sk.end.y - 1), Vector2(sk.end.x, sk.end.y - 1), col, 2)
+	draw_line(Vector2(sk.end.x - 1, p.y), Vector2(sk.end.x - 1, sk.end.y), col, 2)
 	var dy := POWER_ROW if c.has_power() else 0  # the LOCKDOWN button row pushes the skills down
 	for k in CrewMember.SKILLS.size():
 		render_skill(self, c, k, Vector2(r.end.x + 7, p.y + dy + 24 * k), 40, 8)
