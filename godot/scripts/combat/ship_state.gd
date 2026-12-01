@@ -1711,6 +1711,10 @@ func _tick_shields(f: float) -> void:
 			shield_sound("shieldsUp")
 		shield_layers += 1
 		shield_charger = 0.0
+		# Any layer regained (also 1 -> 2 while others remain) cuts the popped-layer dissolve at once
+		# (Shields::OnLoop: shieldsDown.Stop(false) right after power.first + 1). Nothing else: no reverse
+		# dissolve, no grow, no sound; the bubble just steps to the new layer count's alpha.
+		shield_down_t = -1.0
 
 
 ## Evasion roll (ShipManager::GetDodged; also used by bombs): a dodge trains pilot and engines.

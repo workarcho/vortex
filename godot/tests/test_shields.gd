@@ -34,6 +34,7 @@ func _run() -> void:
 	test_scale_in()
 	test_collapse()
 	test_pop()
+	test_regain()
 	test_super()
 	test_ellipse_and_bubbles()
 
@@ -142,6 +143,39 @@ func test_pop() -> void:
 	me.shield_down_t = -1.0
 	me.on_projectile_enters_shield(ion, rng, hit)
 	check("ion-only hit removes no layer: no dissolve", me.shield_down_t, -1.0)
+
+
+func test_regain() -> void:
+	print("Layer regained while another remains: only the dissolve is cut (no reverse / grow / sound)")
+	var me := ShipState.new("PLAYER_SHIP_HARD", true)
+	for s in me.systems.values():
+		if s.id == "engines" or s.id == "pilot":
+			s.power = 0
+	me.set_shield_layers_max(2)
+	var d := Damage.new()
+	d.damage = 1
+	var hit := me.shield_center + Vector2(me.shield_axes.x, 0)
+	me.on_projectile_enters_shield(d, rng, hit)
+	check("pop 2 -> 1", me.shield_layers, 1)
+	me.shield_charger = ShipState.SHIELD_CHARGE_TIME - 0.01  # recharge about to finish, dissolve still running
+	me.shield_sounds.clear()
+	var t := run_until(me, func(): return me.shield_layers >= 2, 1.0)
+	check("1 -> 2 regained during the dissolve", me.shield_layers, 2)
+	check("regain inside the 0.5 s dissolve", t < ShipState.SHIELD_DOWN_TIME, true)
+	check("regain stops the dissolve (shieldsDown.Stop)", me.shield_down_t, -1.0)
+	check("regain 1 -> 2: no sound", me.shield_sounds.size(), 0)
+	check("regain 1 -> 2: no grow, scale stays 1", me.shield_up_scale(), 1.0)
+	print("First layer from 0 also cuts a running dissolve, and grows")
+	me.on_projectile_enters_shield(d, rng, hit)
+	me.on_projectile_enters_shield(d, rng, hit)
+	check("both layers popped", me.shield_layers, 0)
+	check("dissolve running after the last pop", me.shield_down_t >= 0.0, true)
+	me.shield_charger = ShipState.SHIELD_CHARGE_TIME - 0.01
+	me.shield_sounds.clear()
+	run_until(me, func(): return me.shield_layers >= 1, 1.0)
+	check("0 -> 1: dissolve stopped", me.shield_down_t, -1.0)
+	check("0 -> 1: shieldsUp", me.shield_sounds, ["shieldsUp"] as Array[String])
+	check("0 -> 1: grow running", me.shield_up_scale() < 1.0, true)
 
 
 func test_super() -> void:
