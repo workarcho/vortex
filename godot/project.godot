@@ -11,6 +11,7 @@ config_version=5
 [application]
 
 config/name="Vortex"
+config/icon="res://icons/icon.png"
 run/main_scene="res://frame_host.tscn"
 config/features=PackedStringArray("4.7")
 
