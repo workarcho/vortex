@@ -35,11 +35,13 @@ static func _user_files(dir := "user://") -> Dictionary:
 		return out
 	d.include_hidden = true
 	for f in d.get_files():
+		if f.begins_with("test"):
+			continue  # other suites' scratch files (tools/run_tests.sh runs suites in parallel)
 		var p := dir.path_join(f)
 		out[p] = [FileAccess.get_modified_time(p), FileAccess.get_size(p)]
 	for sub in d.get_directories():
-		if sub == "logs" or sub == "shader_cache" or sub == "vulkan":
-			continue  # engine-owned caches
+		if sub in ["logs", "shader_cache", "vulkan", "objectdb_snapshots"] or sub.begins_with("test"):
+			continue  # engine-owned caches; other suites' scratch folders
 		out.merge(_user_files(dir.path_join(sub)))
 	return out
 

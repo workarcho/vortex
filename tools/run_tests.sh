@@ -6,6 +6,7 @@
 #   tools/run_tests.sh power run qol   # only these (names with or without the test_ prefix)
 #   TEST_TIMEOUT=600 tools/run_tests.sh
 #   KEEP_LOGS=1 tools/run_tests.sh     # keep per-suite logs even when they pass
+#   JOBS=1 tools/run_tests.sh          # one suite at a time (default: one per CPU core, at most 8)
 # Logs: work/test_logs/<suite>.log (failing suites' logs are always kept). Exit code 0 only if every suite passed.
 #
 # A suite FAILS when any of these holds:
@@ -37,15 +38,13 @@ else
 	done
 fi
 
-passed=0
-failed=()
-start_all=$(date +%s)
-for s in "${suites[@]}"; do
+# One suite: runs it and writes "<ok|FAIL>\t<seconds>\t<message>" to $LOGDIR/<suite>.result.
+run_suite() {
+	local s="$1"
 	log="$LOGDIR/$s.log"
 	if [ ! -f "$ROOT/godot/tests/$s.tscn" ]; then
-		failed+=("$s: no such suite")
-		printf '%-28s FAIL  no such suite\n' "$s"
-		continue
+		printf 'FAIL\t0\tno such suite\n' >"$LOGDIR/$s.result"
+		return
 	fi
 	t0=$(date +%s)
 	timeout "$TIMEOUT" "$GODOT" --headless --path "$ROOT/godot" "res://tests/$s.tscn" >"$log" 2>&1 &
@@ -102,14 +101,42 @@ for s in "${suites[@]}"; do
 	n_err=$(head -n "$limit" "$log" | grep -c "^ERROR:\|^SHADER ERROR")
 	[ "$n_err" -gt 0 ] && reasons+=("$n_err ERROR line(s) before the run's result")
 	if [ ${#reasons[@]} -eq 0 ]; then
-		passed=$((passed + 1))
-		printf '%-28s ok    %3ss%s\n' "$s" "$dt" "$([ $harness -eq 0 ] && echo '  (not on tests/harness.gd)')"
+		printf 'ok\t%s\t%s\n' "$dt" "$([ $harness -eq 0 ] && echo '  (not on tests/harness.gd)')" >"$LOGDIR/$s.result"
 		[ -z "${KEEP_LOGS:-}" ] && rm -f "$log"
 	else
 		msg=$(printf '%s; ' "${reasons[@]}"); msg="${msg%; }"
+		printf 'FAIL\t%s\t%s\n' "$dt" "$msg" >"$LOGDIR/$s.result"
+	fi
+}
+
+# Suites run in parallel (JOBS at a time; default one per CPU core, at most 8); results print in suite order.
+JOBS="${JOBS:-$(n=$(nproc 2>/dev/null || echo 4); [ "$n" -gt 8 ] && n=8; echo "$n")}"
+passed=0
+failed=()
+start_all=$(date +%s)
+for s in "${suites[@]}"; do rm -f "$LOGDIR/$s.result"; done
+running=0
+for s in "${suites[@]}"; do
+	run_suite "$s" &
+	running=$((running + 1))
+	if [ "$running" -ge "$JOBS" ]; then
+		wait -n
+		running=$((running - 1))
+	fi
+done
+wait
+for s in "${suites[@]}"; do
+	if ! IFS=$'\t' read -r st dt msg <"$LOGDIR/$s.result" 2>/dev/null; then
+		st=FAIL; dt=0; msg="no result (runner crashed)"
+	fi
+	if [ "$st" = ok ]; then
+		passed=$((passed + 1))
+		printf '%-28s ok    %3ss%s\n' "$s" "$dt" "$msg"
+	else
 		failed+=("$s: $msg")
 		printf '%-28s FAIL  %3ss  %s\n' "$s" "$dt" "$msg"
 	fi
+	rm -f "$LOGDIR/$s.result"
 done
 
 echo
