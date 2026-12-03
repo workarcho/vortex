@@ -388,10 +388,20 @@ func _jump() -> void:
 	pc.run = r
 	pc.beacon_hover(n0)
 	pc.beacon_click(n0)
+	var box_in_jump := false  # bJumping: no focus window is rendered (not even the frame of the rebuild)
+	var rocks_in_jump := false  # no asteroid field at either beacon: its layer never shows
+	var rocks := r.hazard != null and r.hazard.has_env(HazardRule.Env.ASTEROIDS)
 	for i in 600:
 		await frames(1)
+		if main._jump_phase != "":
+			box_in_jump = box_in_jump or main.event_box.visible
+			rocks_in_jump = rocks_in_jump or main.asteroid_layers.visible
 		if main._jump_phase == "" and r.current_beacon == n0:
 			break
+	check("event box hidden for the whole jump animation (also the rebuild frame)", box_in_jump, false)
+	rocks = rocks or (r.hazard != null and r.hazard.has_env(HazardRule.Env.ASTEROIDS))
+	if not rocks:
+		check("no asteroid field: its layer never drawn during the jump", rocks_in_jump, false)
 	_close_dialogs(r)
 	await frames(5)
 	check("arrived", r.current_beacon, n0)
@@ -414,11 +424,14 @@ func _jump() -> void:
 	await frames(2)
 	check("sector jump -> JumpLeave animation", [main._jump_phase, r.sector], ["leave", sector0 + 1])
 	var phases := {}
+	var box_seen := false
 	for i in 600:
 		await frames(1)
 		phases[main._jump_phase] = true
 		if main._jump_phase == "":
 			break
+		box_seen = box_seen or main.event_box.visible
+	check("sector jump: event box hidden until the arrival animation ends", box_seen, false)
 	check("leave -> arrive -> done", [phases.has("arrive"), main._jump_phase], [true, ""])
 	check("new sector built", main._built_sector, main._sector_key())
 	main.queue_free()

@@ -316,7 +316,64 @@ func _run() -> void:
 
 	_info_box_tests()
 	_repair_tests()
+	await _sell_hud_tests()
 
+
+
+## Play-test: drones sold in the store stayed in the drone HUD until the next jump. Selling (Equipment ->
+## DroneSystem::RemoveDrone: DePowerDrone, SetDeployed(false)) frees the bars and the box empties at once; weapons
+## likewise (WeaponSystem::RemoveWeapon depowers).
+func _sell_hud_tests() -> void:
+	print("Selling drones / weapons: HUD and power follow at once")
+	var r := make_run(21)
+	var s := r.ship
+	RunStore.install_system(s, "drones")
+	var ds := s.sys("drones")
+	ds.level = maxi(ds.level, 4)
+	s.reactor_max = maxi(s.reactor_max, 20)
+	s.drone_parts = 5
+	open_store(r, RunStore.new())
+	r.mgmt.inv.add_reward(r, "drone", "DEFENSE_1")
+	r.mgmt.inv.add_reward(r, "drone", "REPAIR")
+	check("two drones aboard", s.drones.map(func(d): return d.bp.name), ["DEFENSE_1", "REPAIR"])
+	var panel := DronePanel.new()
+	panel.setup(s)
+	add_child(panel)
+	await get_tree().process_frame
+	check("HUD boxes show both drones", panel.boxes.map(func(b): return b.drone), [s.drones[0], s.drones[1]])
+	var d0: Drone = s.drones[0]
+	check("defense drone launched (no enemy needed)", DroneSystemRule.player_toggle(s, d0), "ok")
+	var used := DroneSystemRule.power_used(s)
+	check("its bars in use", used, d0.required_power())
+	var items := RunStore.sellable(r)
+	var di := items.find_custom(func(x): return x.kind == "drone" and x.name == "DEFENSE_1")
+	var sc := s.scrap
+	check("sell the deployed defense drone", r.apply(RunIntent.make(RunIntent.STORE_SELL, di)), true)
+	check("  scrap +cost/2", s.scrap - sc, RunStore.sell_value("drone", "DEFENSE_1"))
+	check("  gone from the ship, depowered, undeployed, bars freed",
+		[s.drones.map(func(d): return d.bp.name), d0.powered, d0.deployed, DroneSystemRule.power_used(s)],
+		[["REPAIR"], false, false, 0])
+	await get_tree().process_frame
+	check("  HUD: slot 1 shows the remaining drone, slot 2 empty at once", [panel.boxes[0].drone, panel.boxes[1].drone],
+		[s.drones[0], null])
+	items = RunStore.sellable(r)
+	di = items.find_custom(func(x): return x.kind == "drone")
+	r.apply(RunIntent.make(RunIntent.STORE_SELL, di))
+	await get_tree().process_frame
+	check("  last drone sold: every box empty", panel.boxes.map(func(b): return b.drone), [null, null])
+	panel.queue_free()
+	# Weapons: a powered weapon sold gives its bars back.
+	var w0: WeaponState = s.weapons[0]
+	if not w0.powered:
+		s._set_weapon_powered(w0, true)
+	var wsys := s.sys("weapons")
+	var p0 := wsys.power
+	check("weapon powered before the sale", w0.powered, true)
+	items = RunStore.sellable(r)
+	var wi := items.find_custom(func(x): return x.kind == "weapon" and x.index == 0)
+	r.apply(RunIntent.make(RunIntent.STORE_SELL, wi))
+	check("sold weapon: off the ship, its bars freed", [s.weapons.has(w0), w0.powered, wsys.power],
+		[false, false, p0 - int(w0.bp.get("power", 0))])
 
 
 ## Info box content (rules/store.md "Info box content"): weapon stat lines as WeaponBlueprint::GetDescription builds

@@ -127,12 +127,22 @@ func swap(a: int, b: int) -> void:
 		boxes[b].set_drone(ship.drones[b])
 
 
+## Every frame (as the weapons panel's boxes): each box shows the drone now in its slot. The ship's drone list
+## changes outside this panel (store buy / sell, equipment screen, rewards): a sold drone's box empties at once.
+func sync_boxes() -> void:
+	for b in boxes:
+		var d: Drone = ship.drones[b.index] if b.index < ship.drones.size() else null
+		if b.drone != d:
+			b.set_drone(d)
+
+
 func dragging() -> bool:
 	return drag.dragging and drag.slot >= 0
 
 
 func _process(delta: float) -> void:
 	_time += delta
+	sync_boxes()
 	drone_msg.update(delta)
 	target_msg.update(delta)
 	system_msg.update(delta)

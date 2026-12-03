@@ -86,6 +86,7 @@ func _ready() -> void:
 func _run() -> void:
 	test_blueprints()
 	test_parts_and_power()
+	test_deploy_without_enemy()
 	test_depower_order()
 	test_ion_stun_and_collision()
 	test_defense_rules()
@@ -159,6 +160,54 @@ func test_parts_and_power() -> void:
 	var lone := drone_ship(["COMBAT_1"], 3)
 	check("combat drone without an enemy: no_target", DroneSystemRule.player_toggle(lone, lone.drones[0]), "no_target")
 	check("  no part spent", lone.drone_parts, 3)
+
+
+## Play-test: "you can't activate drones unless there's an enemy". CanBeDeployed per class [exe vtables, slot 0x17]:
+## CombatDrone (combat / beam / fire) = HasTarget (a weapon target that is hostile); ShipRepairDrone shares that
+## function but its HasTarget is "weapon target set" = its own ship; BoarderPodDrone = an enemy ship as movement
+## target (and its super shield down, unless the pod is the player's); every other class (defense, anti-drone,
+## shield, crew drones: system repair, anti-personnel) = Drone::CanBeDeployed = true. DroneControl::SelectArmament
+## shows noTargetMessage ("warning_no_enemy_ship") and spends no part; DroneSystem::PowerDrone refuses too.
+func test_deploy_without_enemy() -> void:
+	print("
+Deploying with / without an enemy (CanBeDeployed, Â§2)")
+	var need := ["COMBAT_1", "COMBAT_2", "COMBAT_BEAM", "COMBAT_BEAM_2", "COMBAT_FIRE", "BOARDER", "BOARDER_ION"]
+	var free := ["DEFENSE_1", "DEFENSE_2", "ANTI_DRONE", "DRONE_SHIELD_PLAYER", "SHIP_REPAIR", "REPAIR", "BATTLE"]
+	for nm in need + free:
+		var s := drone_ship([nm], 3)
+		var d: Drone = s.drones[0]
+		var want_free: bool = nm in free
+		var e := enemy()
+		var states := []
+		s.opponent = null
+		states.append(d.can_be_deployed())  # no ship at the beacon
+		s.opponent = e
+		e.hostile = true
+		states.append(d.can_be_deployed())  # hostile enemy
+		e.hostile = false
+		states.append(d.can_be_deployed())  # neutral ship / accepted surrender
+		var boarder := d.kind == Drone.Kind.BOARDER
+		# A boarding pod only needs a ship to fly to (no hostility test); combat drones need a hostile one.
+		var want := [want_free, true, want_free or boarder]
+		check("%s deployable [no ship, hostile, neutral]" % nm, states, want)
+		s.opponent = null
+		var r := DroneSystemRule.player_toggle(s, d)
+		check("  %s box click without an enemy: %s, parts" % [nm, "ok" if want_free else "no_target"],
+			[r, s.drone_parts], ["ok", 2] if want_free else ["no_target", 3])
+		if not want_free:
+			check("  %s PowerDrone (AI / save restore path) refused too" % nm,
+				[DroneSystemRule.power_drone(s, d), d.powered, d.deployed, s.drone_parts], ["no_target", false, false, 3])
+			s.opponent = e
+			e.hostile = true
+			check("  %s with a hostile enemy: launched" % nm, [DroneSystemRule.player_toggle(s, d), s.drone_parts],
+				["ok", 2])
+	# The enemy destroyed: combat drones can no longer be launched (and the deployed ones are recalled).
+	var s2 := drone_ship(["COMBAT_1", "DEFENSE_1"], 3)
+	var e2 := enemy()
+	s2.opponent = e2
+	e2.hull = 0
+	check("enemy destroyed: combat no, defense yes", [s2.drones[0].can_be_deployed(), s2.drones[1].can_be_deployed()],
+		[false, true])
 
 
 func test_depower_order() -> void:

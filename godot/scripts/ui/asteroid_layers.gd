@@ -52,12 +52,14 @@ func setup(r: RunState, player: ShipState, c: Combat) -> void:
 	size = HudLayout.FRAME
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_serial = r.arrival_serial if r != null else -1
+	visible = active()  # before the first _process (built inside main's _process at JumpArrive): no stray frame
 
 
 ## The front layer over the player ship during a jump (shares `src`'s scrollers).
 func setup_front(src: AsteroidLayers) -> void:
 	front = true
 	source = src
+	visible = false  # shown by _process while the source field is jump-zoomed
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	size = HudLayout.FRAME
 	mouse_filter = Control.MOUSE_FILTER_IGNORE

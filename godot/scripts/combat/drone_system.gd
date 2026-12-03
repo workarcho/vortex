@@ -84,14 +84,18 @@ static func _sync(ship: ShipState) -> void:
 		ship._set_power(s, power_used(ship))
 
 
-## DroneSystem::PowerDrone. Returns "ok", "rebuilding", "no_parts", "no_system_power", "reactor" or "no_system".
-## A drone that is not deployed costs one drone part and is deployed; re-powering a deployed one is free.
+## DroneSystem::PowerDrone. Returns "ok", "no_target", "rebuilding", "no_parts", "no_system_power", "reactor" or
+## "no_system". A drone that is not deployed costs one drone part and is deployed; re-powering a deployed one is free.
+## Like the exe, it refuses an undeployed drone whose CanBeDeployed is false (combat / beam drones without a hostile
+## target, a boarding pod without an enemy ship) for every caller (AI, save restore, QoL), not only the box click.
 static func power_drone(ship: ShipState, d: Drone) -> String:
 	var s := ship.sys("drones")
 	if s == null:
 		return "no_system"
 	if d.powered:
 		return "ok"
+	if not d.deployed and not d.can_be_deployed():
+		return "no_target"
 	if d.rebuilding():
 		return ship.power_failed("drones", "rebuilding")
 	if ship.drone_parts < 1 and not d.deployed:

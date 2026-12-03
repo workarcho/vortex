@@ -30,7 +30,13 @@ var _rows: Array = []  # [Rect2, choice index]
 var _hover := -1
 var _pressed := -1
 var _shown_key := ""
-var hold := false  # main.gd: hidden while the jump-out animation plays (the new location is not built yet)
+## main.gd: hidden while the jump animation plays (bJumping: focus windows are not rendered). Setting it hides the
+## box at once: the box rebuilt at JumpArrive (inside main's _process) gets no _process of its own that frame.
+var hold := false:
+	set(v):
+		hold = v
+		if v:
+			visible = false
 var frame_rect := Rect2(ORIGIN + BOX_OFS, Vector2(W, MIN_H))  # the WindowFrame inner rect of the last _draw
 ## Touch HIDE / SHOW [ours] (rules/ui_layout_strategy.md "Touch event box HIDE / SHOW"): `peek` = the box is
 ## hidden so the player can look at the ships / map behind it; only the SHOW button is drawn, at the HIDE button's
@@ -48,7 +54,10 @@ func setup(r: RunState, p: InputProfile) -> void:
 	position = Vector2.ZERO
 	size = HudLayout.FRAME
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Hidden until _process decides: a box built during another node's _process (the scene rebuild at JumpArrive)
+	# would otherwise be drawn for one frame before its first _process, over the jump-in animation.
+	visible = false
 
 
 func _process(_d: float) -> void:
