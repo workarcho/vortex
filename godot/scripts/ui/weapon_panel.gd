@@ -172,6 +172,13 @@ func _process(delta: float) -> void:
 		b.crew_level = wl
 		b.selected = control.armed == b.index
 		b.auto_armed = b.selected and auto
+		if Hooks.has_filters(&"weapon_box_armed"):
+			# Hook `weapon_box_armed`: {selected, auto} of this box this frame (a mod may highlight a box as armed).
+			var look: Variant = Hooks.filter(&"weapon_box_armed", {"selected": b.selected, "auto": b.auto_armed},
+				b, control)
+			if look is Dictionary:
+				b.selected = bool(look.get("selected", b.selected))
+				b.auto_armed = bool(look.get("auto", b.auto_armed))
 	if autofire_btn.visible and TooltipService.over(autofire_btn, Rect2(Vector2.ZERO, autofire_btn.size)):
 		TooltipService.request(TooltipText.simple("button", "tooltip_autofire", {"key": "autofire",
 			"key2": "force_autofire"}), {"kind": &"button", "source": autofire_btn, "ctx": {"button": "autofire"}})

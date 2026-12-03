@@ -37,6 +37,9 @@ extends RefCounted
 ##   fire, breach, intruders), the crew aboard heal to full at once, continuously (insta_heal.gd; hook `sim_tick`).
 ## - Instant cloning: with a working clonebay and no danger (the same check), crew waiting to be cloned are cloned
 ##   at once; vanilla's clone side effects (skill loss, ...) still apply (insta_clone.gd; hook `sim_tick`).
+## - Beam drag: press on (touch: put a finger on) an aimed beam's line on the enemy ship and drag to move the whole
+##   line; the rooms it will hit and its weapon box are highlighted while dragging, the release re-aims the beam
+##   (beam_drag.gd; hooks `combat_input`, `aim_preview`, `weapon_box_armed`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
@@ -46,6 +49,7 @@ const EnemyWeaponInfo := preload("enemy_weapon_info.gd")
 const InstaHeal := preload("insta_heal.gd")
 const InstaClone := preload("insta_clone.gd")
 const CrewQuirks := preload("crew_quirks.gd")
+const BeamDrag := preload("beam_drag.gd")
 
 const G_COOLDOWN := "qol_cooldown"
 const G_HEALTH := "qol_health"
@@ -61,6 +65,7 @@ const G_COMPARE := Compare.GROUP
 const G_ENEMY_WEAPONS := EnemyWeaponInfo.GROUP
 const G_INSTA_HEAL := InstaHeal.GROUP
 const G_INSTA_CLONE := InstaClone.GROUP
+const G_BEAM_DRAG := BeamDrag.GROUP
 
 const COOLDOWN_ON := "qol.cooldown.numbers"
 const COOLDOWN_FORMAT := "qol.cooldown.format"
@@ -100,6 +105,7 @@ var enemy_weapons: EnemyWeaponInfo  # Enemy weapon info: hull weapon tooltips
 var insta_heal: InstaHeal  # Out of danger insta heal
 var insta_clone: InstaClone  # Instant cloning
 var crew_quirks: CrewQuirks  # Better info: crew race quirks
+var beam_drag: BeamDrag  # Beam drag
 
 
 func _mod_init(c: ModContext) -> void:
@@ -110,6 +116,7 @@ func _mod_init(c: ModContext) -> void:
 	insta_heal = InstaHeal.new(self)
 	insta_clone = InstaClone.new(self)
 	crew_quirks = CrewQuirks.new(self)
+	beam_drag = BeamDrag.new(self)
 	_load_texts()  # before _declare: some group labels are texts
 	_declare()
 	c.listen(&"hud_draw.weapon_box", _draw_cooldown)
@@ -143,6 +150,9 @@ func _mod_init(c: ModContext) -> void:
 	c.listen(&"run_loaded", insta_heal.set_run)
 	c.listen(&"sim_tick", insta_clone.sim_tick)
 	c.add_filter(&"tooltip", crew_quirks.tooltip)
+	c.add_filter(&"combat_input", beam_drag.combat_input)
+	c.listen(&"aim_preview", beam_drag.aim_preview)
+	c.add_filter(&"weapon_box_armed", beam_drag.weapon_box_armed)
 	_map_hyperspace()
 
 
@@ -199,6 +209,8 @@ func _declare() -> void:
 	ctx.declare(G_INSTA_HEAL, {"id": InstaHeal.HEAL_ON, "label": qt("qol_insta_heal_item"), "default": true})
 	ctx.declare_group(G_INSTA_CLONE, qt("qol_insta_clone_group"), qt("qol_insta_clone_desc"))
 	ctx.declare(G_INSTA_CLONE, {"id": InstaClone.CLONE_ON, "label": qt("qol_insta_clone_item"), "default": true})
+	ctx.declare_group(G_BEAM_DRAG, qt("qol_beam_drag_group"), qt("qol_beam_drag_desc"))
+	ctx.declare(G_BEAM_DRAG, {"id": BeamDrag.DRAG_ON, "label": qt("qol_beam_drag_item"), "default": true})
 
 
 ## Fleet forecast (hook `star_map_draw`, fleet_forecast.gd).
@@ -418,6 +430,8 @@ func _on_settings_changed(id: String, _value: Variant) -> void:
 		FtlData.clear_data_cache()  # ships created from now on read the re-patched blueprints
 	if (id == "group:" + G_COMPARE or id == Compare.PANEL_ON) and not compare.enabled():
 		compare.reset()  # turned off: the comparison is forgotten
+	if (id == "group:" + G_BEAM_DRAG or id == BeamDrag.DRAG_ON) and not beam_drag.enabled():
+		beam_drag.cancel()  # turned off mid-drag: the line stays where it was
 	if id == "group:" + G_SPEED and not settings.group_enabled(G_SPEED):
 		speed_index = SPEED_NORMAL  # turned off: back to 1x at once
 		restore_speed()

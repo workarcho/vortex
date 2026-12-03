@@ -47,6 +47,7 @@ func _run() -> void:
 	_insta_heal()
 	_crew_quirks()
 	_insta_clone()
+	await _beam_drag()
 	Settings.reset_user()
 
 
@@ -1443,3 +1444,158 @@ func _insta_clone() -> void:
 	qol.insta_heal.set_run(null)
 	sp.queue_free()
 	cmb.free()
+
+
+# ---------------------------------------------------------------- Beam drag
+
+func _mouse(m: Node, p: Vector2, pressed: Variant = null, button := MOUSE_BUTTON_LEFT) -> void:
+	var e: InputEventMouse
+	if pressed == null:
+		e = InputEventMouseMotion.new()
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	else:
+		var b := InputEventMouseButton.new()
+		b.button_index = button
+		b.pressed = pressed
+		e = b
+	e.position = m._view_point(p)
+	e.global_position = e.position
+	get_viewport().push_input(e, true)
+
+
+## Screen point of world point `w` of the enemy.
+func _scr(m: Node, w: Vector2) -> Vector2:
+	return m.world_to_screen(m.enemy_space.ship, w)
+
+
+func _beam_drag() -> void:
+	print("Beam drag")
+	var bd: Object = qol.beam_drag
+	var main: Node = load("res://main.tscn").instantiate()
+	main.get_script()._set_weapon_preset("Beams")
+	add_child(main)
+	for i in 4:
+		await get_tree().process_frame
+	main.combat.paused = true
+	var me: ShipState = main.player_space.ship
+	var e: ShipState = main.enemy_space.ship
+	var wc: WeaponControl = main.weapon_control
+	me.reactor_max = 30
+	for i in 2:
+		me.try_power_weapon(me.weapons[i])
+	check("two beams powered", [me.weapons[0].is_beam(), me.weapons[0].powered, me.weapons[1].powered],
+		[true, true, true])
+	# Weapon 1 aimed from the first room's centre toward the ship's middle (the --aim path).
+	var rooms: Array = e.layout.rooms.map(func(r): return r.id)
+	var r0: int = rooms[0]
+	var c := e.room_rect(r0).get_center()
+	var length := float(me.weapons[0].bp.get("length", 0))
+	var dir := (e.rooms_bounds().get_center() - c).normalized()
+	wc.select(0)
+	wc.aim_beam(e, c, c + dir * length)
+	var w: WeaponState = me.weapons[0]
+	var span := w.target_point2 - w.target_point
+	var mid := _scr(main, (w.target_point + w.target_point2) / 2.0)
+	# The room farthest from the first: the drag moves the start point exactly to its centre.
+	var r2: int = rooms[0]
+	for r in rooms:
+		if e.room_rect(r).get_center().distance_to(c) > e.room_rect(r2).get_center().distance_to(c):
+			r2 = r
+	var delta := e.room_rect(r2).get_center() - c
+	var to := mid + (_scr(main, c + delta) - _scr(main, c))
+	# Group OFF: a drag on the line changes nothing (no drag, no aiming).
+	_mouse(main, mid, true)
+	check("OFF: no drag started", bd.dragging(), false)
+	_mouse(main, mid.lerp(to, 0.5))
+	_mouse(main, to)
+	_mouse(main, to, false)
+	await get_tree().process_frame
+	check("OFF: the line stays", [w.target_point, w.target_point2], [c, c + dir * length])
+	group("qol_beam_drag", true)
+	TooltipService.touch = false
+	check("ON: the line picked at its middle", bd.line_at(main, mid), 0)
+	var away := _scr(main, e.room_rect(r2).get_center()) + Vector2(0, 30)
+	check("ON: nothing picked away from the line", bd.line_at(main, away), -1)
+	# Press on the line, move: dragging, preview rooms, weapon box highlighted.
+	_mouse(main, mid, true)
+	check("press on the line: dragging weapon 1", [bd.dragging(), bd.slot], [true, 0])
+	_mouse(main, mid.lerp(to, 0.5))
+	_mouse(main, to)
+	await get_tree().process_frame
+	var l: Array = bd.line()
+	check("  the whole line moves (same length and angle)", (l[1] - l[0]).is_equal_approx(span), true)
+	check("  start point moved to the other room", l[0].distance_to(c + delta) < 0.5, true)
+	check("  preview = the moved line", main.enemy_space.beam_preview, l)
+	var want_rooms: Array = Array(Space.beam_rooms(e, l[0], l[1]))
+	check("  rooms highlighted like beam aiming", [main.enemy_space.highlighted_rooms(), want_rooms.is_empty()],
+		[want_rooms, false])
+	check("  the weapon's own mark hidden while dragging",
+		main.enemy_space.aim_marks.any(func(mk): return mk.get("slot", -1) == 0), false)
+	check("  weapon box 1 highlighted as armed, box 2 not",
+		[main.weapon_panel.boxes[0].selected, main.weapon_panel.boxes[1].selected], [true, false])
+	check("  target unchanged until the release", w.target_point, c)
+	_mouse(main, to, false)
+	await get_tree().process_frame
+	check("release: the beam re-aimed at the moved line", [w.target_point.distance_to(c + delta) < 0.5,
+		(w.target_point2 - w.target_point).is_equal_approx(span), w.target_room, w.target_ship == e],
+		[true, true, r2, true])
+	check("  nothing armed, drag over, preview gone", [wc.armed, bd.dragging(), main.enemy_space.beam_preview],
+		[-1, false, []])
+	check("  box highlight back to normal", main.weapon_panel.boxes[0].selected, false)
+	# Clamp: dragging far off the ship keeps the start point in a room.
+	mid = _scr(main, (w.target_point + w.target_point2) / 2.0)
+	_mouse(main, mid, true)
+	_mouse(main, mid + Vector2(1500, 900))
+	check("off the ship: start point clamped into a room", e.room_at(bd.line()[0]) >= 0, true)
+	_mouse(main, mid + Vector2(1500, 900), false)
+	check("  released: still a valid target", e.room_at(w.target_point) >= 0 and w.has_target(), true)
+	# A tap (no move) on the line: no re-aim (the press is replayed for crew / clicks).
+	var p0 := w.target_point
+	mid = _scr(main, (w.target_point + w.target_point2) / 2.0)
+	_mouse(main, mid, true)
+	_mouse(main, mid, false)
+	await get_tree().process_frame
+	check("tap on the line: nothing moves, no drag left", [w.target_point, bd.dragging()], [p0, false])
+	# Right click cancels.
+	_mouse(main, mid, true)
+	_mouse(main, mid + Vector2(30, 0))
+	_mouse(main, mid + Vector2(30, 0), true, MOUSE_BUTTON_RIGHT)
+	check("right click mid-drag cancels (line unchanged)", [bd.dragging(), w.target_point], [false, p0])
+	_mouse(main, mid + Vector2(30, 0), false)
+	# Two overlapping lines (4 px apart, from the first room's centre): the nearest wins.
+	wc.select(0)
+	wc.aim_beam(e, c, c + dir * length)
+	p0 = c
+	var off := Vector2(0, 4)
+	wc.select(1)
+	wc.aim_beam(e, c + off, c + off + dir * float(me.weapons[1].bp.get("length", 0)))
+	var w2: WeaponState = me.weapons[1]
+	var on1 := c + dir * 6.0  # on both lines' common part, inside the first room
+	var m1 := _scr(main, on1)
+	var m2 := _scr(main, on1 + off)
+	check("overlapping lines: the nearest is picked", [bd.line_at(main, m1.lerp(m2, 0.2)),
+		bd.line_at(main, m1.lerp(m2, 0.8))], [0, 1])
+	# Touch: a generous tolerance.
+	var nrm := (_scr(main, w.target_point2) - _scr(main, w.target_point)).orthogonal().normalized()
+	var side := nrm * (22.0 if (m1 + nrm).distance_to(m2) > m1.distance_to(m2) else -22.0)
+	check("PC: 22 px off the line is not on it", bd.line_at(main, m1 + side), -1)
+	TooltipService.touch = true
+	check("touch: 22 px off the line still picks it", bd.line_at(main, m1 + side), 0)
+	TooltipService.touch = false
+	# Another weapon armed: no drag, the press is normal aiming (beam first point).
+	wc.select(1)
+	check("armed weapon: no line picked", bd.line_at(main, m1), -1)
+	_mouse(main, m1, true)
+	check("  the press aims the armed beam normally", [bd.dragging(), wc.beam_ship == e], [false, true])
+	_mouse(main, m1, false)
+	wc.disarm()
+	check("  the line under it untouched", w.target_point, p0)
+	# Group turned off mid-drag: cancelled.
+	_mouse(main, m1, true)
+	check("drag started again", bd.dragging(), true)
+	group("qol_beam_drag", false)
+	check("group OFF mid-drag: cancelled", bd.dragging(), false)
+	_mouse(main, m1, false)
+	main.get_script()._set_weapon_preset("Blueprint")
+	main.queue_free()
+	await get_tree().process_frame

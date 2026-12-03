@@ -1207,6 +1207,17 @@ func _space_to_world(ship: ShipState, screen: Vector2) -> Vector2:
 	return sp.to_world(screen - sp.get_global_rect().position)
 
 
+## Screen (HUD coordinates, as `combat_input` events) -> that ship's world point (mods: rules/hooks.md).
+func screen_to_world(ship: ShipState, screen: Vector2) -> Vector2:
+	return _space_to_world(ship, screen)
+
+
+## A HUD control that acts on a tap / click is under the screen point (boxes, buttons, power columns, ...; the
+## enemy view only while aiming). Mods: rules/hooks.md `combat_input`.
+func hud_control_at(p: Vector2) -> bool:
+	return _touch_interactive_at(p)
+
+
 ## Screen rect of a ship's view (empty while hidden in the one-at-a-time view).
 func _space_rect(ship: ShipState) -> Rect2:
 	var sp := space_of(ship)
@@ -1252,6 +1263,7 @@ func _input(event: InputEvent) -> void:
 		open_options()
 		get_viewport().set_input_as_handled()
 		return
+	var raw_event := event  # as received (viewport coordinates): hook `combat_input` (re-pushing it)
 	event = _hud_event(event)  # touch UI on a tall screen: viewport -> HUD layer coordinates
 	if _pan_input(event):  # open-Fold "pan" layout: arrows / two-finger drag / Shift + wheel pan the ship scene
 		get_viewport().set_input_as_handled()
@@ -1267,6 +1279,13 @@ func _input(event: InputEvent) -> void:
 		if _hotkey(event as InputEventKey):
 			get_viewport().set_input_as_handled()
 		return
+	if (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag) \
+			and Hooks.has_filters(&"combat_input"):
+		# Hook `combat_input`: a pointer event over the game scene (no window open), HUD coordinates, before the
+		# touch gestures, crew control and targeting; cancel = consumed.
+		if Hooks.is_cancel(Hooks.filter(&"combat_input", event, self, raw_event)):
+			get_viewport().set_input_as_handled()
+			return
 	if _touch() and _touch_gesture_input(event):
 		return
 	if not event is InputEventMouse:
@@ -2023,6 +2042,9 @@ func _process(delta: float) -> void:
 	# Flak armed: translucent red disc of its radius on the hovered room centre (CombatControl::RenderTarget).
 	var armed_w: WeaponState = weapon_control.weapon(weapon_control.armed) if weapon_control.armed >= 0 else null
 	enemy_space.hover_radius = int(armed_w.bp.get("radius", 0)) if armed_w and not armed_w.is_beam() else 0
+	# Hook `aim_preview`: a mod may override this frame's aiming state of the enemy view (beam_preview,
+	# beam_preview_color / _auto, aim_marks, highlight_hover, hover_radius).
+	Hooks.emit(&"aim_preview", self, enemy_space)
 	_update_target_marks()
 	_update_aim_cursor()
 	_combat_tooltips()
@@ -2206,6 +2228,46 @@ func _check_music() -> void:
 	var live := has_enemy and enemy_space.visible and e != null and hostile and not e.is_destroyed() \
 		and not e.jumping
 	Music.check_world(player_space.ship, live, run.hazard if run != null else null)
+
+
+## --mouse-drag (see _handle_cli): press, move, optionally release, as real input events.
+func _cli_mouse_drag(spec: String) -> void:
+	var release := spec.ends_with("!")
+	var ft := spec.trim_suffix("!").split(">")
+	var from := Vector2.INF
+	if ft[0].begins_with("aim:"):
+		var w := weapon_control.weapon(int(ft[0].trim_prefix("aim:")) - 1)
+		if w != null and w.has_target():
+			var wp := (w.target_point + w.target_point2) / 2.0 if w.is_beam() else w.target_point
+			from = world_to_screen(w.target_ship, wp)
+	else:
+		var f := ft[0].split(",")
+		from = Vector2(float(f[0]), float(f[1]))
+	if from == Vector2.INF or ft.size() < 2:
+		print("mouse drag %s: no start point" % spec)
+		return
+	var t := ft[1].trim_prefix("+").split(",")
+	var to := Vector2(float(t[0]), float(t[1])) + (from if ft[1].begins_with("+") else Vector2.ZERO)
+	var send := func(e: InputEventMouse, p: Vector2) -> void:
+		e.position = _view_point(p)
+		e.global_position = e.position
+		get_viewport().push_input(e, true)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.button_mask = MOUSE_BUTTON_MASK_LEFT
+	send.call(press, from)
+	for i in range(1, 9):
+		var m := InputEventMouseMotion.new()
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		var p := from.lerp(to, i / 8.0)
+		m.relative = (to - from) / 8.0
+		send.call(m, p)
+	if release:
+		var up := InputEventMouseButton.new()
+		up.button_index = MOUSE_BUTTON_LEFT
+		send.call(up, to)
+	print("mouse drag %s: %s -> %s%s" % [spec, from, to, " (released)" if release else ""])
 
 
 ## CLI pointer flags (screenshots of hover / drag box / room outline without a real mouse).
@@ -5004,6 +5066,12 @@ func _handle_cli() -> void:
 				profile.beacon_click(id)
 				print("click beacon %d: current %d, selected %d, dialog %s" % [id, run.current_beacon, run.selected,
 					run.dialog.get("name", "-")])])
+		elif a.begins_with("--jump-button") and run != null:
+			# --jump-button[@S]: the touch map JUMP button pressed through the input profile after S s (default 0.5)
+			var v := a.split("@")
+			scheduled.append([float(v[1]) if v.size() > 1 else 0.5, func():
+				profile.jump_button()
+				print("jump button: current %d, dialog %s" % [run.current_beacon, run.dialog.get("name", "-")])])
 		elif a.begins_with("--enemy-escape") and run != null:
 			# --enemy-escape[=TIMER][@S]: the event ship starts escaping (escape timer TIMER s, default 15) after S s
 			var v := a.trim_prefix("--enemy-escape").trim_prefix("=").split("@")
@@ -5170,6 +5238,13 @@ func _handle_cli() -> void:
 		elif a.begins_with("--return-stations"):
 			var at := float(a.split("@")[1]) if "@" in a else 0.0
 			scheduled.append([at, crew_control.return_stations])
+		elif a.begins_with("--mouse-drag="):
+			# --mouse-drag=FROM>TO[!][@S]: a real left-button drag pushed through the viewport after S s (default 0.5):
+			# press at FROM, move to TO in 8 steps, release only with "!" (screenshots of drags held mid-way). FROM =
+			# X,Y (HUD coordinates) or aim:N (the middle of player weapon N's aim line / its aiming point on screen);
+			# TO = X,Y or +DX,DY (relative to FROM).
+			var v := a.trim_prefix("--mouse-drag=").split("@")
+			scheduled.append([float(v[1]) if v.size() > 1 else 0.5, func(): _cli_mouse_drag(v[0])])
 		elif a.begins_with("--beam-preview="):
 			# WEAPON:A>B: arm the beam, place its first point at room A's centre and hold the pointer on
 			# room B's centre (screenshots of the beam aim line and its room highlight)

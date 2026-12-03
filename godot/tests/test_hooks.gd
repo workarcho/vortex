@@ -325,6 +325,7 @@ func _run_points() -> void:
 	check("sim_tick", log.has("tick"), true)
 	check("weapon_fired (enemy AI)", log.has("fired"), true)
 	Hooks.remove_owner("test")
+	await _aim_points(main)
 	log.clear()
 	Hooks.listen(&"combat_ended", func(_me, _e, why): log.append(why), 0, "test")
 	e.hull = 0
@@ -340,3 +341,40 @@ func _run_points() -> void:
 func _once(x: String) -> void:
 	if not log.has(x):
 		log.append(x)
+
+
+## combat_input / aim_preview / weapon_box_armed (QoL "Beam drag").
+func _aim_points(main: Node) -> void:
+	print("Engine hook points: combat_input, aim_preview, weapon_box_armed")
+	main.combat.paused = true
+	var wc: WeaponControl = main.weapon_control
+	var seen := []
+	Hooks.listen(&"aim_preview", func(m, sp): _once("aim_preview %s" % [m == main and sp == main.enemy_space]), 0, "test")
+	Hooks.add_filter(&"weapon_box_armed", func(look, box, _c):
+		return {"selected": true, "auto": true} if box.index == 1 else look, 0, "test")
+	Hooks.add_filter(&"combat_input", func(ev, m, raw):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_RIGHT:
+			seen.append([m == main, raw is InputEventMouseButton])
+			return Hooks.CANCEL
+		return null, 0, "test")
+	main.player_space.ship.reactor_max = 30
+	wc.select(0)
+	if wc.armed != 0:
+		wc.select(0)  # the first click powered it
+	check("weapon 1 armed", wc.armed, 0)
+	await get_tree().process_frame
+	check("aim_preview every combat frame (main, enemy view)", log.has("aim_preview true"), true)
+	check("weapon_box_armed: box 2 drawn armed (yellow), box 1 by the engine",
+		[main.weapon_panel.boxes[1].selected, main.weapon_panel.boxes[1].auto_armed,
+			main.weapon_panel.boxes[0].selected == (wc.armed == 0)], [true, true, true])
+	var armed: int = wc.armed
+	var rc := InputEventMouseButton.new()
+	rc.button_index = MOUSE_BUTTON_RIGHT
+	rc.pressed = true
+	rc.position = Vector2(900, 300)
+	rc.global_position = rc.position
+	get_viewport().push_input(rc, true)
+	check("combat_input cancel: the right click consumed (still armed)", [wc.armed, seen], [armed, [[true, true]]])
+	Hooks.remove_owner("test")
+	get_viewport().push_input(rc.duplicate(), true)
+	check("  without the filter it disarms", wc.armed, -1)
