@@ -265,7 +265,7 @@ func _draw_overlay() -> void:
 	for m in aim_marks:
 		if m.has("beam"):
 			var b: Array = m.beam
-			draw_beam_aim(overlay, b[1], b[0], m.get("auto", false))
+			draw_beam_aim(overlay, b[1], b[0], m.get("auto", false), true)
 			continue
 		var p: Vector2 = m.get("point", ship.room_rect(m.room).get_center())
 		if int(m.get("radius", 0)) > 0:
@@ -317,16 +317,21 @@ static func crosshair_texture(slot: int, auto: bool) -> Texture2D:
 
 
 ## RenderBeamAiming: the 1×18 misc/beam_center(_yellow).png column repeated along the line, starting at
-## `a` (1 px before it), centred on it (9 px each side).
-static func draw_beam_aim(ci: CanvasItem, a: Vector2, b: Vector2, auto: bool) -> void:
+## `a` (1 px before it), centred on it (9 px each side). `reversed`: `b` is the beam's start point (aimed marks are
+## drawn from their end).
+static func draw_beam_aim(ci: CanvasItem, a: Vector2, b: Vector2, auto: bool, reversed := false) -> void:
 	var length := int(a.distance_to(b))
 	if length <= 0:
 		return
 	var tex := FtlData.texture("img/misc/beam_center_yellow.png" if auto else "img/misc/beam_center.png")
 	ci.draw_set_transform(a, (b - a).angle())
-	if tex:
+	var drawn := false
+	if tex and Hooks.has_filters(&"beam_line_draw"):
+		# Hook `beam_line_draw`: a mod may draw the line art itself (local frame: x along the line from `a`).
+		drawn = Hooks.filter(&"beam_line_draw", false, ci, tex, length, reversed, auto) == true
+	if tex and not drawn:
 		ci.draw_texture_rect_region(tex, Rect2(-1, -9, length, 18), Rect2(0, 0, 1, 18))
-	else:
+	elif not tex:
 		ci.draw_line(Vector2(-1, 0), Vector2(length - 1, 0), Color(1, 0.2, 0.2, 0.8), 4)
 	ci.draw_set_transform(Vector2.ZERO, 0.0)
 

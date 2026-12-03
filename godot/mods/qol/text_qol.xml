@@ -104,6 +104,6 @@
 <text name="qol_q_learn">Learns skills faster (\1% less experience)</text>
 <!-- Beam drag (beam_drag.gd). -->
 <text name="qol_beam_drag_group">Beam drag</text>
-<text name="qol_beam_drag_desc">Drag an aimed beam's line on the enemy ship to move it (touch: with a finger); the rooms it will hit are shown.</text>
+<text name="qol_beam_drag_desc">Drag an aimed beam's line on the enemy ship to move it (touch: with a finger); the rooms it will hit are shown. Beam lines fade from their start to their end.</text>
 <text name="qol_beam_drag_item">Drag aimed beam lines (same length and angle)</text>
 </FTL>

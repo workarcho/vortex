@@ -378,3 +378,19 @@ func _aim_points(main: Node) -> void:
 	Hooks.remove_owner("test")
 	get_viewport().push_input(rc.duplicate(), true)
 	check("  without the filter it disarms", wc.armed, -1)
+	# beam_line_draw: Space.draw_beam_aim offers the line art to a filter (true = the mod drew it).
+	var got := []
+	Hooks.add_filter(&"beam_line_draw", func(v, ci, tex, length, reversed, auto):
+		got.append([v, ci is CanvasItem, tex is Texture2D, length, reversed, auto])
+		return true, 0, "test")
+	var n2 := Node2D.new()
+	n2.draw.connect(func():
+		Space.draw_beam_aim(n2, Vector2.ZERO, Vector2(30, 40), false)
+		Space.draw_beam_aim(n2, Vector2.ZERO, Vector2(30, 40), true, true))
+	add_child(n2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("beam_line_draw: value false; ci, texture, length, reversed, auto", got.slice(0, 2),
+		[[false, true, true, 50, false, false], [false, true, true, 50, true, true]])
+	Hooks.remove_owner("test")
+	n2.queue_free()

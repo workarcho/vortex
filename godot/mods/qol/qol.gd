@@ -39,7 +39,8 @@ extends RefCounted
 ##   at once; vanilla's clone side effects (skill loss, ...) still apply (insta_clone.gd; hook `sim_tick`).
 ## - Beam drag: press on (touch: put a finger on) an aimed beam's line on the enemy ship and drag to move the whole
 ##   line; the rooms it will hit and its weapon box are highlighted while dragging, the release re-aims the beam
-##   (beam_drag.gd; hooks `combat_input`, `aim_preview`, `weapon_box_armed`).
+##   (beam_drag.gd; hooks `combat_input`, `aim_preview`, `weapon_box_armed`); beam aim lines fade from their start to
+##   their end (hook `beam_line_draw`).
 
 const AutoButton := preload("auto_drone_button.gd")
 const SpeedControl := preload("speed_control.gd")
@@ -153,6 +154,7 @@ func _mod_init(c: ModContext) -> void:
 	c.add_filter(&"combat_input", beam_drag.combat_input)
 	c.listen(&"aim_preview", beam_drag.aim_preview)
 	c.add_filter(&"weapon_box_armed", beam_drag.weapon_box_armed)
+	c.add_filter(&"beam_line_draw", beam_drag.beam_line_draw)
 	_map_hyperspace()
 
 

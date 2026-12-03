@@ -9,27 +9,31 @@ extends RefCounted
 ##   `hud_control_at`). Any other press is left alone.
 ## - While dragging: the line follows the pointer; the rooms it will hit are highlighted and the line drawn exactly as
 ##   while aiming a beam (Space.beam_preview: the same preview and room highlight), the original mark is hidden, and
-##   the weapon's box is highlighted as armed (yellow when it autofires). Validity is vanilla's first-point rule: the
-##   start point must be inside a room. A pointer position that would put it outside is clamped to the nearest valid
-##   spot on the way back to the last valid one (the line stops at the ship's edge instead of jumping).
-## - Release: the weapon is re-aimed at the moved line through WeaponControl.aim_beam, the path of a normal aim (same
-##   hostility / destroyed checks), keeping its autofire state. Like a normal re-aim this changes the target of the
+##   the weapon's box is highlighted as armed (yellow when it autofires). The line follows the pointer freely, even
+##   off the ship; the preview shows whatever rooms it crosses (none off the ship).
+## - Release: if the moved line is a valid beam target (vanilla's first-point rule: its start point inside a room), the
+##   weapon is re-aimed at it through WeaponControl.aim_beam, the path of a normal aim (same hostility / destroyed
+##   checks), keeping its autofire state; otherwise the drag is cancelled and the beam stays where it was. Like a normal re-aim this changes the target of the
 ##   next volley only: a sweep already firing keeps its points (Beam copies them when it fires). The old target stays
 ##   in force until the release, so a volley that fires mid-drag hits the old line. A depowered weapon, a dead or
 ##   non-hostile enemy, a window opening (beacon map, event box) or a right click cancels the drag (nothing changes).
 ## - A press on a line released without moving (a tap / click) is replayed as the plain press + release, so taps on
 ##   crew under a line still work.
+## - Direction cue (whenever the group is on, no option): every beam aim line on a ship (aimed marks and the line being
+##   aimed / dragged) is drawn with a gradient along it, its own art (red, yellow when autofiring) at full alpha at
+##   the start point fading to CUE_FAINT at the end, so the start and the sweep direction read at a glance. Vanilla
+##   look when the group is off.
 ## Hooks: `combat_input` (press / motion / release), `aim_preview` (preview, highlight, hidden mark),
-## `weapon_box_armed` (the weapon box highlight).
+## `weapon_box_armed` (the weapon box highlight), `beam_line_draw` (the direction cue).
 ## Screenshots: `--player-weapons=BEAM_1,... --aim=1:A>B --set=group:qol_beam_drag=true --mouse-drag=aim:1>+DX,DY[!]`.
 
 const GROUP := "qol_beam_drag"
 const DRAG_ON := "qol.beam_drag.drag"
+const CUE_FAINT := 0.35  # alpha of the faint end
 const PICK_PC := 12.0  # screen px from the line (the line art is 18 px wide)
 const PICK_TOUCH := 32.0  # a finger: generous
 const SLOP_PC := 3.0  # screen px the pointer may move and still be a click
 const SLOP_TOUCH := 10.0
-const CLAMP_STEP := 2.0  # world px per step when clamping the start point back into a room
 
 var qol: Object  # the QoL entry (settings)
 var main: Node = null  # the game scene of the drag in progress
@@ -40,8 +44,9 @@ var press_screen := Vector2.ZERO
 var grab := Vector2.ZERO  # world point under the pointer at the press (target coordinates)
 var start0 := Vector2.ZERO  # the line before the drag
 var end0 := Vector2.ZERO
-var offset := Vector2.ZERO  # current (valid) translation of the line
+var offset := Vector2.ZERO  # current translation of the line
 var moved := false  # the pointer left the click slop
+var last_cue: Array = []  # tests: the colours of the last line drawn with the cue
 var _press: InputEvent = null  # raw press (replayed when the drag turns out to be a click)
 var _replaying := false
 
@@ -143,7 +148,7 @@ func _begin(m: Node, i: int, p: Vector2, raw: InputEvent) -> void:
 	_press = raw.duplicate() if raw != null else null
 
 
-## Pointer at screen point `p` while dragging: the line follows (start point clamped into the rooms).
+## Pointer at screen point `p` while dragging: the line follows freely.
 func move_to(p: Vector2) -> void:
 	if not dragging():
 		return
@@ -151,26 +156,16 @@ func move_to(p: Vector2) -> void:
 		moved = true
 	if not moved:
 		return
-	var want: Vector2 = main.screen_to_world(target, p) - grab
-	offset = clamp_offset(want)
+	offset = main.screen_to_world(target, p) - grab
 
 
-## `want` if the start point moved by it lies in a room; else the valid point nearest to `want` on the way back to
-## the current offset (the current one when none).
-func clamp_offset(want: Vector2) -> Vector2:
-	if target.room_at(start0 + want) >= 0:
-		return want
-	var back := offset - want
-	var n := int(back.length() / CLAMP_STEP)
-	for k in range(1, n + 1):
-		var o := want + back * (float(k) / (n + 1))
-		if target.room_at(start0 + o) >= 0:
-			return o
-	return offset
+## The moved line is a valid beam target: its start point inside a room (WeaponControl.begin_beam's rule).
+func line_valid() -> bool:
+	return dragging() and target.room_at(start0 + offset) >= 0
 
 
-## Pointer released at `p`: aims the weapon at the moved line (a click without a move is replayed instead).
-## Returns true if the weapon was re-aimed.
+## Pointer released at `p`: aims the weapon at the moved line when it is a valid target (else nothing changes; a
+## click without a move is replayed instead). Returns true if the weapon was re-aimed.
 func release(p: Vector2, raw: InputEvent = null) -> bool:
 	if not dragging():
 		return false
@@ -179,7 +174,7 @@ func release(p: Vector2, raw: InputEvent = null) -> bool:
 	var m := main
 	var press := _press
 	var ok := false
-	if was_moved and _valid():
+	if was_moved and _valid() and line_valid():
 		var w := ship.weapons[slot]
 		var wc: WeaponControl = m.weapon_control
 		var l := line()
@@ -244,3 +239,34 @@ func weapon_box_armed(_look: Dictionary, box: Control, control: WeaponControl) -
 	if not dragging() or control.ship != ship or box.get("index") != slot:
 		return null
 	return {"selected": true, "auto": ship.weapons[slot].autofire}
+
+
+## The direction cue is drawn: the group is on.
+func cue_enabled() -> bool:
+	return qol.settings.group_enabled(GROUP)
+
+
+## Hook `beam_line_draw` (Space.draw_beam_aim, transform already set: x along the line from its drawn first point,
+## `reversed` = that point is the beam's end): the line art as one quad whose vertex colours fade along it.
+func beam_line_draw(_v: Variant, ci: CanvasItem, tex: Texture2D, length: int, reversed: bool, _auto: bool) -> Variant:
+	var cols := cue_colors(reversed)
+	if cols.is_empty():
+		return null
+	var c0: Color = cols[0]
+	var c1: Color = cols[1]
+	var x1 := float(length - 1)
+	ci.draw_polygon(PackedVector2Array([Vector2(-1, -9), Vector2(x1, -9), Vector2(x1, 9), Vector2(-1, 9)]),
+		PackedColorArray([c0, c1, c1, c0]),
+		PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), tex)
+	last_cue = cols
+	return true
+
+
+## The modulate colours [at the drawn first point, at the drawn last point] of a line (`reversed`: drawn from the
+## beam's end), [] when the group is off (vanilla line). The line art keeps its own colour (red / yellow): full at
+## the beam's start, CUE_FAINT alpha at its end.
+func cue_colors(reversed: bool) -> Array:
+	if not cue_enabled():
+		return []
+	var faint := Color(1, 1, 1, CUE_FAINT)
+	return [faint, Color.WHITE] if reversed else [Color.WHITE, faint]

@@ -1542,13 +1542,31 @@ func _beam_drag() -> void:
 	check("  nothing armed, drag over, preview gone", [wc.armed, bd.dragging(), main.enemy_space.beam_preview],
 		[-1, false, []])
 	check("  box highlight back to normal", main.weapon_panel.boxes[0].selected, false)
-	# Clamp: dragging far off the ship keeps the start point in a room.
+	# Free drag off the ship: the line follows, no rooms previewed; released there = cancelled, target unchanged.
+	var before := [w.target_point, w.target_point2, w.target_room]
 	mid = _scr(main, (w.target_point + w.target_point2) / 2.0)
+	var offp := mid + Vector2(1500, 900)
 	_mouse(main, mid, true)
-	_mouse(main, mid + Vector2(1500, 900))
-	check("off the ship: start point clamped into a room", e.room_at(bd.line()[0]) >= 0, true)
-	_mouse(main, mid + Vector2(1500, 900), false)
-	check("  released: still a valid target", e.room_at(w.target_point) >= 0 and w.has_target(), true)
+	_mouse(main, offp)
+	await get_tree().process_frame
+	var want_off: Vector2 = main.screen_to_world(e, offp) - main.screen_to_world(e, mid)
+	check("off the ship: the line follows freely (no clamp)", bd.line()[0].distance_to(w.target_point + want_off) < 0.5,
+		true)
+	check("  start point outside every room, nothing previewed", [e.room_at(bd.line()[0]), bd.line_valid(),
+		main.enemy_space.highlighted_rooms()], [-1, false, []])
+	_mouse(main, offp, false)
+	await get_tree().process_frame
+	check("  released off the ship: cancelled, the beam where it was", [[w.target_point, w.target_point2,
+		w.target_room], bd.dragging(), wc.armed], [before, false, -1])
+	# Back onto the ship from off it: a valid release is applied.
+	_mouse(main, mid, true)
+	_mouse(main, offp)
+	var back := mid + (_scr(main, c) - _scr(main, w.target_point))
+	_mouse(main, back)
+	_mouse(main, back, false)
+	await get_tree().process_frame
+	check("  dragged off and back to a room: applied", [w.target_point.distance_to(c) < 0.5, w.target_room,
+		(w.target_point2 - w.target_point).is_equal_approx(span)], [true, r0, true])
 	# A tap (no move) on the line: no re-aim (the press is replayed for crew / clicks).
 	var p0 := w.target_point
 	mid = _scr(main, (w.target_point + w.target_point2) / 2.0)
@@ -1596,6 +1614,39 @@ func _beam_drag() -> void:
 	group("qol_beam_drag", false)
 	check("group OFF mid-drag: cancelled", bd.dragging(), false)
 	_mouse(main, m1, false)
+	# Direction cue: the line art fades along the line (full at the start, 35 % at the end), whenever the group is on.
+	var full := Color.WHITE
+	var faint := Color(1, 1, 1, 0.35)
+	check("cue: group OFF = vanilla line", [bd.cue_colors(false), Hooks.filter(&"beam_line_draw", false, null, null, 10,
+		false, false)], [[], false])
+	group("qol_beam_drag", true)
+	check("cue: group ON = fade (no option), faint end 35 %", [Settings.items.has("qol.beam_drag.cue"),
+		Settings.groups["qol_beam_drag"].items, bd.CUE_FAINT], [false, ["qol.beam_drag.drag"], 0.35])
+	check("  start full -> end faint", bd.cue_colors(false), [full, faint])
+	check("  reversed line (aimed marks are drawn from their end): same ends", bd.cue_colors(true), [faint, full])
+	Settings.set_value("qol.beam_drag.drag", false)
+	check("  drag item off, group on: still drawn", bd.cue_colors(false), [full, faint])
+	Settings.set_value("qol.beam_drag.drag", true)
+	# Drawn through the engine: an aimed mark (reversed) and the dragged line (forward) both get the cue.
+	bd.last_cue = []
+	main.enemy_space.overlay.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("  aimed lines drawn with the cue (reversed mark: end first)", bd.last_cue, [faint, full])
+	var lm := _scr(main, c + dir * 6.0)
+	_mouse(main, lm, true)
+	_mouse(main, lm + Vector2(8, 8))
+	bd.last_cue = []
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("  dragged line drawn with the cue (preview: start first)", [bd.dragging(), bd.last_cue], [true, [full, faint]])
+	_mouse(main, lm + Vector2(8, 8), false)
+	group("qol_beam_drag", false)
+	bd.last_cue = []
+	main.enemy_space.overlay.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("  group OFF: lines drawn vanilla", bd.last_cue, [])
 	main.get_script()._set_weapon_preset("Blueprint")
 	main.queue_free()
 	await get_tree().process_frame
