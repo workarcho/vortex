@@ -832,6 +832,12 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if is_inside_tree():
 			save_run_now()
+	# Options → "Window Focus Auto-Pause": losing the window focus (desktop) or going to the background (mobile)
+	# pauses the game like the pause key; it stays paused when the focus comes back.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if GameOptions.focus_pause and is_inside_tree() and combat != null and not combat.paused \
+				and not DisplayServer.get_name().begins_with("headless"):
+			_toggle_pause()
 
 
 func _on_options_closed() -> void:
