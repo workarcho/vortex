@@ -833,11 +833,17 @@ func _notification(what: int) -> void:
 		if is_inside_tree():
 			save_run_now()
 	# Options → "Window Focus Auto-Pause": losing the window focus (desktop) or going to the background (mobile)
-	# pauses the game like the pause key; it stays paused when the focus comes back.
+	# pauses the game; getting it back resumes it, unless the game was already paused before (or the player paused
+	# or unpaused it meanwhile).
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		if GameOptions.focus_pause and is_inside_tree() and combat != null and not combat.paused \
 				and not DisplayServer.get_name().begins_with("headless"):
 			_toggle_pause()
+			_focus_paused = true
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
+		if _focus_paused and is_inside_tree() and combat != null and combat.paused:
+			_toggle_pause()
+		_focus_paused = false
 
 
 func _on_options_closed() -> void:
@@ -2352,8 +2358,12 @@ func _set_enemy_shields(n: int) -> void:
 	btn_enemy_shields.text = "Enemy shields: %d" % n
 
 
+var _focus_paused := false  # paused by Window Focus Auto-Pause (resumed when the focus comes back)
+
+
 func _toggle_pause() -> void:
 	combat.paused = not combat.paused
+	_focus_paused = false
 	_select_paused = false  # the player's pause from now on (touch selection mode: no auto-unpause)
 	btn_pause.text = "Resume" if combat.paused else "Pause"
 
