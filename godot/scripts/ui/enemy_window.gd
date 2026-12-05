@@ -183,38 +183,52 @@ func current_escape_message() -> Array:
 		FtlDrive.ship_flying(enemy), float(run.enemy.get("escape_timer", 15.0)))
 
 
-## CombatControl::RenderShipStatus, origin `o`.
+## Colour of the TARGET title and the HULL / SHIELDS tag texts: RenderShipStatus sets (0, 0, 0, 0.5) once for
+## the two tag texts and prints `target_window` (font 62) right after without another GL_SetColor (0x0055f75f
+## SetColor, 0x0055f782 / f7a5 / f810 easy_print, 0x0055f861 SetColor white) — the hollow HL2 outlines are dark.
+const LABEL_COLOR := Color(0, 0, 0, 0.5)
+
+
+## RenderShipStatus boxColor (RenderTarget): the hostile tint (1, 0.7, 0.7), white for a neutral ship.
+func box_color() -> Color:
+	return HudLayout.ENEMY_TINT if enemy.hostile else Color.WHITE
+
+
+## CombatControl::RenderShipStatus, origin `o`. Everything up to the title is drawn under
+## GL_SetColorTint(tint × boxColor): the smallbar tags come out the frame's pink for a hostile ship (the black
+## texts are unchanged); GL_RemoveColorTint precedes the hull bar, so the hull and shield images are untinted.
 func _draw_status(o: Vector2) -> void:
-	HudDraw.text(self, 62, HudDraw.txt("target_window"), o + Vector2(-2, -36), Color.WHITE)
+	var tint := box_color()
 	var hull_l := HudDraw.txt("status_hull")
 	var sh_l := HudDraw.txt("status_shields")
-	_tag(o + Vector2(-5, -12), FtlData.ftl_text_width(61, hull_l))
-	_tag(o + Vector2(-5, 15), FtlData.ftl_text_width(61, sh_l))
-	HudDraw.text(self, 61, hull_l, o + Vector2(-3, -11), Color(0, 0, 0, 0.5))
-	HudDraw.text(self, 61, sh_l, o + Vector2(-3, 16), Color(0, 0, 0, 0.5))
-	# Hull: box_hostiles_hull2.png (22 segments) cropped to hull/22, green (0.47, 1, 0.47).
+	_tag(o + Vector2(-5, -12), FtlData.ftl_text_width(61, hull_l), tint)
+	_tag(o + Vector2(-5, 15), FtlData.ftl_text_width(61, sh_l), tint)
+	HudDraw.text(self, 61, hull_l, o + Vector2(-3, -11), LABEL_COLOR)
+	HudDraw.text(self, 61, sh_l, o + Vector2(-3, 16), LABEL_COLOR)
+	HudDraw.text(self, 62, HudDraw.txt("target_window"), o + Vector2(-2, -36), LABEL_COLOR)
+	# Hull: box_hostiles_hull2.png (22 segments) cropped to hull/22, healthMask colour (120/255, 1, 120/255)
+	# whatever the hull level (no thirds colouring on the enemy bar).
 	var t := HudDraw.tex("combatUI/box_hostiles_hull2.png")
 	if t:
 		var frac: float = Hooks.filter(&"hud_hull_fraction", clampf(enemy.hull / 22.0, 0.0, 1.0), enemy, "enemy")
-		var col: Color = Hooks.filter(&"hud_hull_color", Color(0.47, 1.0, 0.47), enemy, "enemy")
+		var col: Color = Hooks.filter(&"hud_hull_color", HudLayout.HULL_GREEN, enemy, "enemy")
 		HudDraw.img_cropped(self, "combatUI/box_hostiles_hull2.png", o + Vector2(0, 0),
 			t.get_width() * clampf(frac, 0.0, 1.0), col)
-	# Shield bubbles (21×21, step 23) and the recharge bar at (5, 57).
+	# Shield bubbles (21×21) at SHIELD_BUBBLES + (23·i, 0); the recharge box + bar under them.
 	var sh := enemy.sys("shields")
 	var hacked := sh != null and sh.hack_effect() > 1
 	for i in enemy.max_shield_layers():
 		var on := i < enemy.shield_layers
-		HudDraw.img(self, "combatUI/%s.png" % shield_image(on, hacked), o + Vector2(HudLayout.SHIELD_STEP * i, 36))
+		HudDraw.img(self, "combatUI/%s.png" % shield_image(on, hacked), o + shield_bubble_pos(i))
 	# Vanilla draws the recharge bar and then, independently, the super shield bar (different rows).
-	if enemy.shield_layers < enemy.max_shield_layers():
+	if enemy.shield_layers < enemy.max_shield_layers() and not enemy.is_destroyed():
 		var r := clampf(enemy.shield_charger / ShipState.SHIELD_CHARGE_TIME, 0.0, 1.0)
 		if r > 0.0:
+			HudDraw.img(self, "combatUI/box_hostiles_shield_charge.png", o + SHIELD_CHARGE_BOX)
 			draw_rect(Rect2(o + Vector2(5, 57), Vector2(roundf(52 * r), 6)),
 				FtlColors.PURPLE_HACK if hacked else Color8(27, 132, 255))
 	if enemy.super_shield > 0:
 		_draw_super_shield(o)
-	if enemy.is_destroyed():
-		HudDraw.text(self, 62, "DESTROYED", o + Vector2(160, -36), HudLayout.RED_WARNING)
 
 
 ## Super shield bar of RenderShipStatus (0x0055ef20, tail): placed to the RIGHT of the shield bubbles on the same
@@ -243,6 +257,18 @@ static func super_shield_rects(max_layers: int, points: int, points_max: int) ->
 	return [Rect2(x + 13, 35, 10 * points_max + 6, 13), Rect2(x + 16, 38, maxi(10 * points, 0), 7)]
 
 
+## CombatControl::CombatControl (0x0055db3c..db7e): the bubble CachedImages start at Point(3, 30) and step
+## x + 23 (0x0055df64 `LEA EDI, [EAX + 0x17]`); shieldChargeBox (box_hostiles_shield_charge.png, 62×12) is
+## SetPosition(3 − 1, 30 + 0x18) = (2, 54), framing the (5, 57) recharge rect. All relative to the status origin
+## (RenderShipStatus GL_Translate), the hull image (healthMask) sitting at (0, 0).
+const SHIELD_BUBBLES := Vector2(3, 30)
+const SHIELD_CHARGE_BOX := Vector2(2, 54)
+
+
+static func shield_bubble_pos(i: int) -> Vector2:
+	return SHIELD_BUBBLES + Vector2(HudLayout.SHIELD_STEP * i, 0)
+
+
 ## Bubble image of one enemy shield layer: box_hostiles_shield1 = filled (charged layer), box_hostiles_shield2 =
 ## empty ring (missing / recharging); hacked: _shield2_hacked_charged (filled purple) / _shield2_hacked (ring).
 static func shield_image(charged: bool, hacked: bool) -> String:
@@ -251,13 +277,13 @@ static func shield_image(charged: bool, hacked: bool) -> String:
 	return "box_hostiles_shield1" if charged else "box_hostiles_shield2"
 
 
-## box_hostiles_smallbar_left/middle/right 3-slice behind a tag text of width `tw`.
-func _tag(p: Vector2, tw: int) -> void:
-	HudDraw.img(self, "combatUI/box_hostiles_smallbar_left.png", p)
+## box_hostiles_smallbar_left/middle/right 3-slice behind a tag text of width `tw`, tinted `tint` (boxColor).
+func _tag(p: Vector2, tw: int, tint := Color.WHITE) -> void:
+	HudDraw.img(self, "combatUI/box_hostiles_smallbar_left.png", p, tint)
 	var m := HudDraw.tex("combatUI/box_hostiles_smallbar_middle.png")
 	if m:
-		draw_texture_rect(m, Rect2(p + Vector2(8, 0), Vector2(maxf(tw - 6, 0), m.get_height())), false)
-	HudDraw.img(self, "combatUI/box_hostiles_smallbar_right.png", p + Vector2(tw + 2, 0))
+		draw_texture_rect(m, Rect2(p + Vector2(8, 0), Vector2(maxf(tw - 6, 0), m.get_height())), false, tint)
+	HudDraw.img(self, "combatUI/box_hostiles_smallbar_right.png", p + Vector2(tw + 2, 0), tint)
 
 
 ## Enemy SystemBoxes (playerUI = false): symbol always, bars with sensors (hacked systems always).

@@ -215,3 +215,17 @@ func test_ellipse_and_bubbles() -> void:
 	check("charged layer = filled bubble (shield1)", EnemyWindow.shield_image(true, false), "box_hostiles_shield1")
 	check("missing layer = empty ring (shield2)", EnemyWindow.shield_image(false, false), "box_hostiles_shield2")
 	check("hacked charged = purple filled", EnemyWindow.shield_image(true, true), "box_hostiles_shield2_hacked_charged")
+	# CombatControl ctor: bubbles from Point(3, 30), step 23; shieldChargeBox at (2, 54) (status-relative).
+	check("enemy bubbles at status + (3 + 23i, 30)", [EnemyWindow.shield_bubble_pos(0), EnemyWindow.shield_bubble_pos(2)],
+		[Vector2(3, 30), Vector2(49, 30)])
+	check("enemy shield charge box at (2, 54)", EnemyWindow.SHIELD_CHARGE_BOX, Vector2(2, 54))
+	# RenderShipStatus: TARGET + tag texts black at 0.5 alpha; tags tinted by boxColor (hostile pink).
+	check("TARGET / tag text colour", EnemyWindow.LABEL_COLOR, Color(0, 0, 0, 0.5))
+	var w := EnemyWindow.new()
+	w.enemy = e
+	e.hostile = true
+	var hostile_tint := w.box_color()
+	e.hostile = false
+	check("tag tint: hostile (1, 0.7, 0.7), neutral white", [hostile_tint, w.box_color()],
+		[Color(1.0, 0.7, 0.7), Color.WHITE])
+	w.free()

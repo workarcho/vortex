@@ -90,6 +90,15 @@ func _health() -> void:
 	check("OFF: colour unchanged", Hooks.filter(&"hud_hull_color", vanilla_col, me, "player"), vanilla_col)
 	group("qol_health", true)
 	check("ON: hull numbers", [qol.hull_text(me), qol.hull_text(big)], ["9/30", "20/40"])
+	# Enemy number: right of the HULL tag (ends at status x + w + 8), digits (y − 13 .. y + 2) between the TARGET
+	# title (ends at y − 19) and the hull segments (from y + 5); same offset in the boss box.
+	var st := HudLayout.ENEMY_STATUS
+	var tag_end := st.x + FtlData.ftl_text_width(61, HudDraw.txt("status_hull")) + 8
+	var hp: Vector2 = qol.enemy_hull_text_pos(st)
+	check("enemy hull number right of the HULL tag, above the bar", [hp.x > tag_end, hp.y + 2 >= st.y - 19,
+		hp.y + 17 <= st.y + 5], [true, true, true])
+	check("enemy hull number: boss box keeps the offset",
+		qol.enemy_hull_text_pos(HudLayout.ENEMY_STATUS_BOSS) - HudLayout.ENEMY_STATUS_BOSS, hp - st)
 	check("ON: enemy bar proportional above 22 hull", Hooks.filter(&"hud_hull_fraction", 1.0, big, "enemy"), 0.5)
 	big.max_hull = 10
 	big.hull = 5

@@ -298,9 +298,18 @@ func _draw_player_hull(ci: Control, ship: ShipState) -> void:
 
 func _draw_enemy_hull(ci: Control, enemy: ShipState) -> void:
 	var t := hull_text(enemy)
-	if t != "":  # on the TARGET header line, right-aligned to the window's inner edge
+	if t != "":  # the player's number style (font 62, BUTTON_ON), just above the enemy hull bar
 		var o: Vector2 = ci.status_origin() if ci is EnemyWindow else HudLayout.ENEMY_STATUS  # (the boss box: its own)
-		HudDraw.text(ci, 62, t, o + Vector2(258, -36), Color.WHITE, 2)
+		HudDraw.text(ci, 62, t, enemy_hull_text_pos(o), HudLayout.BUTTON_ON)
+
+
+## The enemy "N/N" sits just above the hull bar, right of the HULL tag (like the player's number beside its HULL
+## label): the tag spans status x − 5 .. x + w + 8 (w = the HULL text width, font 61; smallbar left 8 + middle
+## w − 6 + right 11 at w + 2); box_hostiles_hull2.png has 5 transparent rows, so the bar's segments start at
+## status y + 5. Font 62 digits (16 px with the outline) at y − 15 fill y − 13 .. y + 2: under the title strip,
+## above the bar. The info lines are right-aligned far to the right, so nothing else is in the way (boss box too).
+static func enemy_hull_text_pos(status: Vector2) -> Vector2:
+	return status + Vector2(FtlData.ftl_text_width(61, HudDraw.txt("status_hull")) + 14, -15)
 
 
 func _hull_fraction(frac: float, ship: ShipState, where: String) -> Variant:
