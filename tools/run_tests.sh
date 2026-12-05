@@ -25,6 +25,11 @@ GODOT="${GODOT:-godot}"
 TIMEOUT="${TEST_TIMEOUT:-300}"
 LOGDIR="$ROOT/work/test_logs"
 mkdir -p "$LOGDIR"
+# Keep user:// (Godot's per-user data dir, derived from APPDATA on Windows / XDG_DATA_HOME on Linux) inside work/
+# so test runs never write logs or files into the player's real game data folder.
+TEST_HOME="$ROOT/work/test_userdata"
+mkdir -p "$TEST_HOME"
+export APPDATA="$TEST_HOME" XDG_DATA_HOME="$TEST_HOME"
 
 suites=()
 if [ $# -gt 0 ]; then
