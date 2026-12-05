@@ -316,6 +316,7 @@ func _run() -> void:
 
 	_info_box_tests()
 	_repair_tests()
+	_page_reset_tests()
 	await _sell_hud_tests()
 
 
@@ -440,3 +441,46 @@ func _repair_tests() -> void:
 	check("FIX ALL heals to max", [r.store_buy(RunState.BOX_REPAIR_ALL), r.ship.hull, r.ship.scrap],
 		["ok", r.ship.max_hull, 0])
 	check("repair inactive at full hull", r.store_buy(RunState.BOX_REPAIR_ONE), "none")
+
+
+## Store page (Store::bShowPage2): per store, reset by SetPositions whenever a store becomes the current one
+## (CommandGui::SetStore -> SetNewWindow -> Store::SetPosition) and on LoadStore; keys / page buttons only with
+## > 2 sections (Store::KeyDown). Regression: page 2 of a 3-4 section store carried over to the next store, so a
+## 2-section store (STORE_ZOLTAN in sector 2: systems + augments) drew ITEMS / REPAIR with both halves blank.
+func _page_reset_tests() -> void:
+	var r := make_run(11)
+	var four := RunStore.new()
+	four.resources = {"fuel": {"count": 5, "price": 3}, "missiles": {"count": 4, "price": 6},
+		"drones": {"count": 4, "price": 8}}
+	four.repair_cost = 2
+	for ty in [RunStore.WEAPONS, RunStore.AUGMENTS, RunStore.CREW, RunStore.SYSTEMS]:
+		four.sections.append({"type": ty, "boxes": []})
+	open_store(r, four)
+	var pc := InputProfile.new(InputProfile.PC)
+	pc.run = r
+	pc.store_page(1)
+	check("4 sections: page 2 selectable", r.store_page, 1)
+	r.store_open = false
+	var to := int(r.beacon().links[0])
+	r.jump_to(to)
+	var two := RunStore.new()
+	two.resources = four.resources.duplicate(true)
+	two.repair_cost = 2
+	two.sections = [{"type": RunStore.SYSTEMS, "boxes": [two._offer("system", "battery")]},
+		{"type": RunStore.AUGMENTS, "boxes": [two._offer("augment", "ION_ARMOR")]}]
+	open_store(r, two)
+	check("new location: the store opens on page 1", r.store_page, 0)
+	var sv := StoreView.new()
+	sv.setup(r, pc)
+	var codes := sv.layout().map(func(e): return int(e[1]))
+	check("2-section store after a page-2 store: both sections laid out", [0 in codes, 3 in codes], [true, true])
+	pc.store_page(1)
+	check("2 sections: key 2 / page intent ignored", r.store_page, 0)
+	codes = sv.layout().map(func(e): return int(e[1]))
+	check("2 sections stay visible after key 2", [0 in codes, 3 in codes], [true, true])
+	sv.free()
+	# A saved run never keeps the page (RUN_SKIP; vanilla LoadStore -> SetPositions).
+	r.store_page = 1
+	var back := SaveGame.restore(SaveGame.build(r))
+	check("loaded run: page 1, the saved 2-section store intact", [back.store_page, back.store().sections.size()],
+		[0, 2])

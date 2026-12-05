@@ -376,6 +376,9 @@ func apply(intent: Dictionary) -> bool:
 			store_message = store().confirm(arg == 1, self)
 			return store_message == "ok"
 		RunIntent.STORE_PAGE:
+			# Store::KeyDown / MouseClick: page buttons and keys 1/2 only when sectionCount > 2.
+			if store() == null or store().sections.size() <= 2:
+				return false
 			store_page = clampi(arg, 0, 1)
 			store_selected = -1
 			return store_open
@@ -603,6 +606,10 @@ func _clear_location(waited := false) -> void:
 
 func _arrive(count_visit: bool) -> void:
 	crew_seed = -1  # CreateLocation clears choiceHistory -> lastSelectedCrewSeed = -1
+	# CommandGui::SetStore -> TabbedWindow::SetNewWindow -> Store::SetPosition -> SetPositions: bShowPage2 = false.
+	# The page is per store in vanilla and reset whenever a store becomes the current one, so a new location never
+	# inherits page 2 of an earlier 3-4 section store (which drew a 2-section store with both halves blank).
+	store_page = 0
 	var b := beacon()
 	if count_visit:
 		b.visited += 1
