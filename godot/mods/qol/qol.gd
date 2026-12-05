@@ -17,8 +17,11 @@ extends RefCounted
 ##   rules/save_and_profile.md §3).
 ## - Game speed: − [1x] + buttons under the scrap counter (and + / − keys) for 0.5x .. 3x. Engine.time_scale with
 ##   the physics tick rate raised by the same factor, so every fixed simulation step keeps its vanilla length (no
-##   GameClock.MAX_FACTOR clipping) and timers, AI, projectiles and animations all speed up together. Applied only
-##   while the world runs (combat not paused, no map / store / event box open); 1x when the group is turned off.
+##   GameClock.MAX_FACTOR clipping) and timers, AI, projectiles and animations all speed up together. The clocks
+##   stepped per frame (FTL drive, hazards, escape timer: main._run_process) clip the real frame in GameClock.factor
+##   and scale after, so they follow exactly too; HUD timers (tooltip delay, flashes, warnings) use
+##   GameClock.real_delta and keep real time. Applied only while the world runs (combat not paused, no map / store /
+##   event box open); 1x when the group is turned off.
 ## - Card drag & reorder: on the ship screen's equipment tab a weapon / drone dragged from its slot is carried as the
 ##   whole card (box, icon and label); over another slot of its row the other cards slide aside to preview the new
 ##   order, and the drop reorders like a list (insert, not swap) through vanilla adjacent swaps (EQUIP_MOVE), so

@@ -67,6 +67,7 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	_sync_transform()
 	_time += delta
 	_tick_skill_up(delta)

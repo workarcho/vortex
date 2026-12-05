@@ -157,6 +157,7 @@ static func system_message_id(s: SystemState, used: int, required: int) -> Strin
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	_time += delta
 	var ship := control.ship
 	var wl := ship.crew_level_in("weapons")

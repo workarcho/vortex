@@ -48,6 +48,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	step(delta)
 	_canvas.queue_redraw()
 

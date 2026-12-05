@@ -39,6 +39,7 @@ func _run() -> void:
 	await _drone_button()
 	_scanners()
 	await _speed()
+	_speed_sim()
 	await _cards()
 	await _fleet()
 	await _compare()
@@ -347,6 +348,108 @@ func _speed() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	check("scene left: time scale 1", [Engine.time_scale, Engine.physics_ticks_per_second], [1.0, ticks])
+	group("qol_speed", false)
+
+
+## The frame loop at the speed qol.apply_speed set, in real time: every real 60 fps frame runs the physics steps
+## Godot would (physics_ticks_per_second / 60 per frame, delta time_scale / ticks) and one process delta (time_scale /
+## 60, the main._run_process clock: FTL drive, hazards, escape timer). `on_frame(process_delta)` runs after the
+## physics steps; returns the real seconds until `done()` holds (INF past `limit`).
+func _real_seconds_until(cb: Combat, on_frame: Callable, done: Callable, limit := 300.0) -> float:
+	var ts := Engine.time_scale
+	var ticks := Engine.physics_ticks_per_second
+	var acc := 0.0
+	var frames := 0
+	while frames < int(limit * 60.0):
+		acc += ticks / 60.0
+		while acc >= 1.0 - 1e-6:
+			if cb != null:
+				cb._physics_process(ts / ticks)
+			acc -= 1.0
+		on_frame.call(ts / 60.0)
+		frames += 1
+		if done.call():
+			return frames / 60.0
+	return INF
+
+
+## The player ship alone in a combat stepped by hand (its space in the tree, the combat not): nothing shoots at it.
+func _sim_combat() -> Combat:
+	var cb := Combat.new()
+	var sp := Space.new()
+	add_child(sp)
+	sp.setup(ShipState.new("PLAYER_SHIP_HARD", true))
+	cb.add_space(sp)
+	return cb
+
+
+func _free_combat(cb: Combat) -> void:
+	for s in cb.spaces:
+		s.queue_free()
+	cb.free()
+
+
+## One measurement per subsystem at speed `m`: real seconds for the FTL drive to fill, a weapon to charge, a shield
+## layer to come back, plus the game seconds that 1 real second gives on both clocks (physics sim, process step).
+func _sim_at(m: float) -> Dictionary:
+	var out := {}
+	var cb := _sim_combat()
+	var p: ShipState = cb.spaces[0].ship
+	_real_seconds_until(cb, func(_d): pass, func(): return false, 5.0)  # at 1x: power-up, crew seated, shields up
+	var w := p.weapons[0]
+	p.try_power_weapon(w)
+	qol.speed_index = qol.SPEED_STEPS.find(m)
+	qol.apply_speed(true)
+	# FTL drive (RunState.tick in main._run_process: hostile, not safe).
+	p.ftl_charge = 0.0
+	out.ftl = _real_seconds_until(cb, func(d):
+		FtlDrive.tick(p, GameClock.factor(d, cb.speed_level) / GameClock.BASE, false, false),
+		func(): return p.ftl_charge >= 1.0)
+	# Weapon charge (WeaponState via Combat._physics_process -> ShipState.tick).
+	w.charge = 0.0
+	out.weapon = _real_seconds_until(cb, func(_d): pass,
+		func(): return w.is_charged(p.crew_level_in("weapons")))
+	# Shield recharge: one layer knocked down.
+	p.shield_layers = maxi(p.max_shield_layers() - 1, 0)
+	p.shield_charger = 0.0
+	var full := p.max_shield_layers()
+	out.shield = _real_seconds_until(cb, func(_d): pass, func(): return p.shield_layers >= full)
+	# Clocks over 1 real second.
+	var g0 := Combat.game_time
+	var proc := [0.0]
+	_real_seconds_until(cb, func(d): proc[0] += GameClock.factor(d) / GameClock.BASE, func(): return false, 1.0)
+	out.sim = Combat.game_time - g0
+	out.process = proc[0]
+	out.hud = GameClock.real_delta(Engine.time_scale / 60.0) * 60.0  # HUD timers: real seconds per real second
+	_free_combat(cb)
+	qol.apply_speed(false)
+	return out
+
+
+func _speed_sim() -> void:
+	print("Game speed: every game clock follows the multiplier")
+	group("qol_speed", true)
+	var base := _sim_at(1.0)
+	check("1x: FTL / weapon / shield measured (> 1 s each)", [base.ftl, base.weapon, base.shield].all(
+		func(t): return t > 1.0 and t < INF), true)
+	print("    1x real seconds: ftl %.3f weapon %.3f shield %.3f" % [base.ftl, base.weapon, base.shield])
+	for m in [0.5, 1.25, 2.0, 3.0]:
+		var r := _sim_at(m)
+		var tol := 2.0 / 60.0  # frame granularity
+		for k in ["ftl", "weapon", "shield"]:
+			check("%sx: %s fills in 1/%s the real time (%.3f s vs %.3f s)" % [m, k, m, r[k], base[k]],
+				absf(r[k] - base[k] / m) <= tol, true)
+		check("%sx: 1 real s = %s game s (sim, process step)" % [m, m],
+			[absf(r.sim - m) < 1e-3, absf(r.process - m) < 1e-3], [true, true])
+		check("%sx: HUD timers stay real time" % m, absf(r.hud - 1.0) < 1e-6, true)
+	# The clip still guards a real hitch: a 0.1 s real frame at 2x (process delta 0.2) gives 2 x the 1x clip.
+	qol.speed_index = qol.SPEED_STEPS.find(2.0)
+	qol.apply_speed(true)
+	check("2x hitch: clip on the real frame, then x2", GameClock.factor(0.2), GameClock.MAX_FACTOR * 2.0)
+	qol.apply_speed(false)
+	check("1x: vanilla clip unchanged", [GameClock.factor(1.0 / 60.0), GameClock.factor(0.1)],
+		[1.0 / 60.0 * GameClock.BASE, GameClock.MAX_FACTOR])
+	qol.speed_index = qol.SPEED_NORMAL
 	group("qol_speed", false)
 
 

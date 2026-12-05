@@ -94,6 +94,7 @@ func _band() -> int:
 
 
 func _process(d: float) -> void:
+	d = GameClock.real_delta(d)  # HUD timers (popups, hull warning): real time at any game speed
 	_t += d
 	tick_popups(d)
 	poll_resources(ship)

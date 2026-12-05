@@ -28,6 +28,7 @@ func incoming() -> bool:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	if incoming():
 		if not warning.running():
 			FtlData.play("surgeWarning")

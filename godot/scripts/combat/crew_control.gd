@@ -466,7 +466,7 @@ func _message(id: String, fallback: String) -> void:
 
 func tick(delta: float) -> void:
 	if message_time > 0.0:
-		message_time = maxf(message_time - delta, 0.0)
+		message_time = maxf(message_time - GameClock.real_delta(delta), 0.0)  # HUD message: real time
 	update_roster()
 	for c in roster:
 		if not c.is_alive() or c.mind_controlled:  # mind-controlled crew leave the selection

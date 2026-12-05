@@ -40,6 +40,7 @@ func place(at: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	_time += delta
 	warning.update(delta)
 	# SystemBox::OnLoop / MouseMove: player box with bShowPower -> GenerateTooltip, W300, delayed.

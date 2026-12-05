@@ -58,6 +58,7 @@ func has_item() -> bool:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	_time += delta
 	flash_power = maxf(flash_power - delta, 0.0)
 	# ArmamentControl::OnLoop: hovered non-empty box, not being dragged -> description + hotkey lines, W300.

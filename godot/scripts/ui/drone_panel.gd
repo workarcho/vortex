@@ -141,6 +141,7 @@ func dragging() -> bool:
 
 
 func _process(delta: float) -> void:
+	delta = GameClock.real_delta(delta)  # HUD timer: real time at any game speed
 	_time += delta
 	sync_boxes()
 	drone_msg.update(delta)

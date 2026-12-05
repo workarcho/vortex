@@ -83,7 +83,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if manual:
 		return
-	begin_frame(delta)
+	begin_frame(GameClock.real_delta(delta))  # the hover delay is real time at any game speed
 	if debug_pointer != null and Engine.get_process_frames() % 10 == 0:
 		# Screenshots: views that track the hover from mouse motion (ship screens, menus) see the CLI pointer too.
 		var ev := InputEventMouseMotion.new()
