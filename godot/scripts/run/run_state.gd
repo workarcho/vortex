@@ -724,10 +724,7 @@ func _open_store_later() -> void:
 	if b.shop == null:
 		var rarity := {}
 		for k in engine.db.rarity:
-			rarity[k] = engine.db.rarity[k].duplicate()
-			for n in engine.crew_rarity:
-				if rarity[k].has(n):
-					rarity[k][n] = engine.crew_rarity[n]
+			rarity[k] = engine.rarity_table(k)
 		b.shop = RunStore.generate(rng, ship, sector, engine.ae, rarity)
 		var fs: Variant = Hooks.filter(&"store_generated", b.shop, self)
 		if fs is RunStore:

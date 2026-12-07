@@ -25,7 +25,9 @@ var ae := true  # Advanced Edition content (OVERRIDE_ lists, _DLC events)
 var used_unique := {}  # unique event names created this sector
 var used_text := {}  # text list name -> {index: true} (drawn without replacement this sector)
 var last_text_pick: XmlNode = null  # the <text> entry the last `resolve_text` drew from a textList (or null)
-var crew_rarity := {}  # race -> rarity override from the sector rarityList
+## Blueprint name -> rarity override from the sector rarityList. Any blueprint type: vanilla lists weapons there
+## too (ROCK_SECTOR: BOMB_LOCK); `rarity_table` applies each entry to its own kind only. Saved under this name.
+var crew_rarity := {}
 
 
 func _init(database: EventDB = null) -> void:
@@ -426,7 +428,7 @@ func resolve_item_name(n: String) -> String:
 
 
 func random_item(kind: String) -> String:
-	return _weighted(db.rarity.get(kind, {}))
+	return _weighted(rarity_table(kind))
 
 
 ## GetRandomCrew: same weighting over crew races, sector rarityList overrides applied.
@@ -435,12 +437,21 @@ func random_crew() -> String:
 	return pick if pick != "" else "human"
 
 
+## Blueprint name -> rarity of one kind (weapon / drone / augment / crew) with the sector rarityList applied.
+## BlueprintManager::SetRarity changes the rarity of the blueprint of that name in its own map; RandomItems<T> /
+## GetRandomCrew only ever walk the map of their type. So a rarityList entry naming another kind (ROCK_SECTOR's
+## BOMB_LOCK weapon) never becomes a crew race, and a name no blueprint has is ignored.
+func rarity_table(kind: String) -> Dictionary:
+	var table: Dictionary = db.rarity.get(kind, {}).duplicate()
+	for k in crew_rarity:
+		if table.has(k):
+			table[k] = crew_rarity[k]
+	return table
+
+
 ## Crew race -> rarity used by GetRandomCrew: blueprint rarities with the sector rarityList overrides.
 func crew_rarity_table() -> Dictionary:
-	var table: Dictionary = db.rarity.get("crew", {}).duplicate()
-	for k in crew_rarity:
-		table[k] = crew_rarity[k]
-	return table
+	return rarity_table("crew")
 
 
 func _weighted(table: Dictionary) -> String:

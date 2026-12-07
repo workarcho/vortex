@@ -130,7 +130,7 @@ static func restore(d: Dictionary) -> RunState:
 			SaveCodec.decode_into(r.engine, f, eng[f])
 	SaveCodec.set_rng(r.engine.rng, eng.get("rng"))
 	SaveCodec.set_rng(CrewIdentity.rng, d.get("crew_rng"))
-	r.ship = ShipSave.restore(d.ship)
+	r.ship = ShipSave.restore(d.ship, r.engine.crew_rarity_table())
 	SaveCodec.set_props(r, d.get("run", {}))
 	var inv: Variant = SaveCodec.decode(d.get("inventory"))
 	if inv is ShipInventory:
@@ -159,7 +159,7 @@ static func setup_of(d: Dictionary) -> Dictionary:
 static func take_enemy_ship(run: RunState) -> ShipState:
 	var es := run.build_enemy_ship()
 	if run.enemy.has("saved_ship"):
-		ShipSave.apply(es, run.enemy.saved_ship)
+		ShipSave.apply(es, run.enemy.saved_ship, run.engine.crew_rarity_table() if run.engine else {})
 		run.enemy.erase("saved_ship")
 	return es
 

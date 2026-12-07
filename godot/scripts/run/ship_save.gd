@@ -68,16 +68,17 @@ static func crew_snapshot(c: CrewMember) -> Dictionary:
 
 
 ## A new player ship from a snapshot.
-static func restore(d: Dictionary) -> ShipState:
+static func restore(d: Dictionary, crew_table := {}) -> ShipState:
 	var keep := SaveCodec.rng_state(CrewIdentity.rng)  # the constructor rolls names for the blueprint crew
 	var ship := ShipState.new(String(d.blueprint), bool(d.get("player", true)))
 	SaveCodec.set_rng(CrewIdentity.rng, keep)
-	apply(ship, d)
+	apply(ship, d, crew_table)
 	return ship
 
 
 ## Puts a snapshot over a ship built from the same blueprint (the enemy: ShipGenerator plan applied first).
-static func apply(ship: ShipState, d: Dictionary) -> void:
+## `crew_table`: see `crew_restore`.
+static func apply(ship: ShipState, d: Dictionary, crew_table := {}) -> void:
 	for f in d.get("fields", {}):
 		SaveCodec.decode_into(ship, String(f), d.fields[f])
 	SaveCodec.set_rng(ship.rng, d.get("rng"))
@@ -132,10 +133,10 @@ static func apply(ship: ShipState, d: Dictionary) -> void:
 	ship.clone_queue.clear()
 	ship.teleporting.clear()
 	for cd in d.get("crew", []):
-		var c := crew_restore(cd)
+		var c := crew_restore(cd, crew_table)
 		ship.crew.append(c)
 	for cd in d.get("clone_queue", []):
-		ship.clone_queue.append(crew_restore(cd))
+		ship.clone_queue.append(crew_restore(cd, crew_table))
 	for c in ship.crew:
 		_seat(ship, c)
 	# Environment.
@@ -151,18 +152,44 @@ static func apply(ship: ShipState, d: Dictionary) -> void:
 	ship.update_manning_boost()
 
 
-static func crew_restore(cd: Dictionary) -> CrewMember:
+## `crew_table`: the run's GetRandomCrew table (EventEngine.crew_rarity_table) for races picked again; {} = the crew
+## blueprint rarities.
+static func crew_restore(cd: Dictionary, crew_table := {}) -> CrewMember:
 	var race := String(cd.race)
 	var p: Dictionary = cd.p
-	if race == "random":  # saves made before crew class "random" was resolved (pirate ships): pick a race now
+	if not valid_crew_race(race, p):
+		# Vanilla never creates such a crew member (GetRandomCrew only walks the crew blueprints). Saves made before
+		# crew class "random" was resolved hold "random" (pirate ships); saves made before the sector rarityList was
+		# kept per blueprint type hold a weapon name drawn as a race (ROCK_SECTOR's BOMB_LOCK), drawn as a
+		# placeholder blob. Pick a real race now, stable for the save (seeded by the crew member's name), and keep
+		# the health fraction (the race sets the max).
 		var rng := RandomNumberGenerator.new()
-		rng.seed = hash(str(p.get("name", ""))) & 0x7fffffff
-		race = ShipGenerator.random_race({}, rng)
+		rng.seed = hash(str(p.get("name_long", p.get("name", "")))) & 0x7fffffff
+		race = ShipGenerator.random_race(crew_table, rng)
 		p = p.duplicate()
-		p.erase("race")
+		var frac := clampf(float(p.hp) / maxf(float(p.max_hp), 1.0), 0.0, 1.0) if p.has("hp") and p.has("max_hp") \
+				else -1.0
+		for k in ["race", "max_hp", "color_choices", "power_charge", "power_max"]:
+			p.erase(k)
+		if frac >= 0.0:
+			p.erase("hp")
+		var c := CrewMember.new(race, bool(cd.player_owned))
+		SaveCodec.set_props(c, p)
+		c.max_hp += c.health_boost
+		if frac >= 0.0:
+			c.hp = c.max_hp * frac
+		c.color_choices = CrewIdentity.choose_colors(rng, race, [])
+		return c
 	var c := CrewMember.new(race, bool(cd.player_owned))
 	SaveCodec.set_props(c, p)
 	return c
+
+
+## A race a saved crew member can have: a crew blueprint, or any race of a crew drone (drone_kind set).
+static func valid_crew_race(race: String, p: Dictionary = {}) -> bool:
+	if String(p.get("drone_kind", "")) != "":
+		return true
+	return race != "random" and EventDB.shared().rarity.get("crew", {}).has(race)
 
 
 ## The crew member stands on its reserved slot (the slot it was walking to); a slot taken in the meantime (or

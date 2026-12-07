@@ -62,6 +62,7 @@ func _run() -> void:
 	await _stats_view()
 	_profile_slots()
 	_random_race_restore()
+	_sector_rarity_crew()
 	_wipe()
 	SaveGame.path = old[0]
 	SaveGame.persist = old[1]
@@ -89,6 +90,76 @@ func _random_race_restore() -> void:
 	check("resolved to a real race", [c.race != "random", FtlData.has_crew_race(c.race) if FtlData.has_method("has_crew_race") else true], [true, true])
 	check("same race every load", c.race, c2.race)
 	check("saved hp kept", c.hp, 42.0)
+
+
+## ROCK_SECTOR's vanilla <rarityList> also lists the weapon BOMB_LOCK (rarity 4). SetRarity changes that weapon's
+## rarity only; GetRandomCrew walks the crew blueprints. Before the fix the whole list was the crew table, so
+## pirate crew (crewCount class="random"), event crew and boarders could be "BOMB_LOCK": a crew member with no
+## sprite (a placeholder blob on the enemy ship). Player report: a Rock sector MANTIS_SCOUT_P with crew
+## human / energy / BOMB_LOCK ("Narthollis").
+func _sector_rarity_crew() -> void:
+	print("sector rarityList: weapons never become crew races")
+	var rock := {"engi": 0, "mantis": 0, "energy": 3, "slug": 0, "rock": 1, "human": 2, "BOMB_LOCK": 4}
+	var crew_races: Dictionary = EventDB.shared().rarity.crew
+	var sprite := func(race: String) -> bool: return not FtlData.anim(race + "_walk_down").is_empty()
+	var e := EventEngine.new()
+	e.crew_rarity = rock.duplicate()
+	var t := e.crew_rarity_table()
+	check("crew table: BOMB_LOCK left out, crew overrides applied",
+		[t.has("BOMB_LOCK"), t.energy, t.rock, t.human, t.engi], [false, 3, 1, 2, 0])
+	check("weapon table: BOMB_LOCK rarity set by the sector", e.rarity_table("weapon").get("BOMB_LOCK"), 4)
+	e.rng.seed = 5
+	var drawn := {}
+	for i in 300:
+		drawn[e.random_crew()] = true
+	check("event crew / boarders: only crew races (%s)" % str(drawn.keys()),
+		drawn.keys().all(func(r): return crew_races.has(r)), true)
+	# The ship generator with the old (unfiltered) table does draw BOMB_LOCK: the bug, reproduced.
+	var old_table: Dictionary = crew_races.duplicate()
+	old_table.merge(rock, true)
+	var old_bad := 0
+	var new_bad := 0
+	for sd in 60:
+		var po := ShipGenerator.generate("MANTIS_SCOUT_P", 2, EventEngine.Difficulty.NORMAL, sd, null, true, old_table)
+		old_bad += po.crew.count("BOMB_LOCK")
+		var pn := ShipGenerator.generate("MANTIS_SCOUT_P", 2, EventEngine.Difficulty.NORMAL, sd, null, true, t)
+		new_bad += pn.crew.filter(func(r): return not crew_races.has(r)).size()
+	check("old table: BOMB_LOCK crew drawn (bug reproduced)", old_bad > 0, true)
+	check("fixed table: every pirate crew member a crew race", new_bad, 0)
+
+	# A save made with the bug: the event ship (and a crew reward) hold race BOMB_LOCK. Loading it gives real races,
+	# the same every load, names / count / health fraction kept.
+	var r := RunState.new_run(31337)
+	close_dialogs(r)
+	r.engine.crew_rarity = rock.duplicate()
+	r.show_event(r.engine.base_event("PIRATE"))
+	close_dialogs(r)
+	var es := r.build_enemy_ship()
+	var bad: CrewMember = es.crew.back()
+	bad.race = "BOMB_LOCK"
+	bad.name_long = "Narthollis"
+	bad.hp = bad.max_hp * 0.5
+	var pc := r.ship.crew.back() as CrewMember
+	pc.race = "BOMB_LOCK"
+	var names := es.crew.map(func(c): return c.name_long)
+	var d := SaveGame.build(r, es)
+	check("old save holds the bad race", d.enemy_ship.crew.back().race, "BOMB_LOCK")
+	var loaded := []
+	for i in 2:
+		var r2 := SaveGame.restore(d.duplicate(true))
+		var es2 := SaveGame.take_enemy_ship(r2)
+		loaded.append([es2.crew.map(func(c): return c.race), r2.ship.crew.back().race])
+		var fixed: CrewMember = es2.crew.back()
+		check("loaded enemy crew: real races with sprites (%s)" % str(loaded[i][0]),
+			es2.crew.all(func(c): return crew_races.has(c.race) and sprite.call(c.race)), true)
+		check("loaded enemy crew: names and count kept", es2.crew.map(func(c): return c.name_long), names)
+		check("loaded enemy crew: health fraction kept", is_equal_approx(fixed.hp / fixed.max_hp, 0.5), true)
+		check("loaded enemy crew: max hp of the new race", fixed.max_hp, CrewMember.RACE_HP.get(fixed.race, 100.0))
+		check("loaded player crew: real race", crew_races.has(r2.ship.crew.back().race), true)
+	check("same races every load", loaded[0], loaded[1])
+	check("redrawn with the sector table (no rarity-0 race)", [loaded[0][0].back() in ["energy", "rock", "human"],
+		loaded[0][1] in ["energy", "rock", "human"]], [true, true])
+	RunState.current = null
 
 
 ## [ours] Three profiles (ProfileSlots) under user://test_slots_*: first start seeds slot 0 with every ship,
