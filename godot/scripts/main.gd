@@ -1564,6 +1564,7 @@ func _touch_selection_tick() -> void:
 	elif not on and touch_selecting:
 		_end_select_pause()
 	touch_selecting = on
+	crew_control.pin_allowed = on  # a single tapped crew's skill panel stays open only in the selection mode
 	touch_buttons.visible = not modal and not single_view and command_hud.visible
 	touch_buttons.cancel_shown = on or calibrating  # HUD calibration: always shown, so its place can be judged
 	touch_buttons.paused = combat.paused
@@ -2252,6 +2253,17 @@ func _cli_mouse_drag(spec: String) -> void:
 		if w != null and w.has_target():
 			var wp := (w.target_point + w.target_point2) / 2.0 if w.is_beam() else w.target_point
 			from = world_to_screen(w.target_ship, wp)
+	elif ft[0].begins_with("crew:") or ft[0].begins_with("box:") or ft[0].begins_with("power:"):
+		var i := int(ft[0].get_slice(":", 1))
+		if i >= 0 and i < crew_control.roster.size():
+			var c := crew_control.roster[i]
+			var s := crew_control.ship_of(c)
+			if ft[0].begins_with("crew:") and s != null:
+				from = world_to_screen(s, c.pos)
+			elif ft[0].begins_with("box:"):
+				from = crew_control.list_xf * crew_control.box_rect(i).get_center()
+			elif ft[0].begins_with("power:"):
+				from = crew_control.list_xf * crew_control.power_button_rect(i).get_center()
 	else:
 		var f := ft[0].split(",")
 		from = Vector2(float(f[0]), float(f[1]))
@@ -5097,14 +5109,17 @@ func _handle_cli() -> void:
 					run.enemy.escape_timer = float(v[0]) if v[0] != "" else 15.0
 				print("enemy escaping, timer %s" % str(run.enemy.get("escape_timer", "-")))])
 		elif a.begins_with("--race-crew="):
-			# --race-crew=me|enemy:RACE:SYSTEM|ROOM[:foe] (repeatable): a crew member of that race on a slot of the room
-			# (rules/races.md screenshots: zoltan bonus bar, lanius O2 drain); `foe` = owned by the other side.
+			# --race-crew=me|enemy:RACE:SYSTEM|ROOM[:foe][:ready] (repeatable): a crew member of that race on a slot of
+			# the room (rules/races.md screenshots: zoltan bonus bar, lanius O2 drain); `foe` = owned by the other side;
+			# `ready` = its special power (crystal lockdown) fully charged.
 			var p := a.trim_prefix("--race-crew=").split(":")
 			var ship := enemy_space.ship if p[0] == "enemy" else player_space.ship
 			var rs := ship.sys(p[2])
 			var room := rs.room if rs != null else int(p[2])
 			var owned := (p[0] != "enemy") != (p.size() > 3 and p[3] == "foe")
 			var c := CrewMember.new(p[1], owned)
+			if p.has("ready"):
+				c.reset_power()
 			var slot := ship.graph.find_slot(room, c)
 			if slot >= 0:
 				CrewIdentity.assign(c, null, CrewIdentity.used_names(ship))
@@ -5257,8 +5272,9 @@ func _handle_cli() -> void:
 		elif a.begins_with("--mouse-drag="):
 			# --mouse-drag=FROM>TO[!][@S]: a real left-button drag pushed through the viewport after S s (default 0.5):
 			# press at FROM, move to TO in 8 steps, release only with "!" (screenshots of drags held mid-way). FROM =
-			# X,Y (HUD coordinates) or aim:N (the middle of player weapon N's aim line / its aiming point on screen);
-			# TO = X,Y or +DX,DY (relative to FROM).
+			# X,Y (HUD coordinates) or aim:N (the middle of player weapon N's aim line / its aiming point on screen),
+			# crew:N / box:N / power:N (crew list entry N's sprite / crew box / LOCKDOWN button centre);
+			# TO = X,Y or +DX,DY (relative to FROM; "+0,0!" = a tap).
 			var v := a.trim_prefix("--mouse-drag=").split("@")
 			scheduled.append([float(v[1]) if v.size() > 1 else 0.5, func(): _cli_mouse_drag(v[0])])
 		elif a.begins_with("--beam-preview="):

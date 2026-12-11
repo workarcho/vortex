@@ -357,7 +357,8 @@ static func render_skill_ratio(ci: CanvasItem, r: float, s: int, at: Vector2, le
 	ci.draw_rect(Rect2(b + Vector2(0.5, 0.5), Vector2(length - 1, h - 1)), Color.WHITE, false, 1.0)
 
 
-## Box whose skill panel is shown: the hovered box, kept while the pointer is in its skill panel.
+## Box whose skill panel is shown: the hovered box, kept while the pointer is in its skill panel; else (touch) the
+## pinned box of a single tapped crew (CrewControl.pinned_box).
 var skill_box := -1
 
 
@@ -367,10 +368,13 @@ func _update_hover_tooltips() -> void:
 	if i < 0 and skill_box >= 0 and skill_box < control.roster.size() \
 			and skill_rect(control.box_rect(skill_box), control.roster[skill_box].has_power()).has_point(control.to_list(m)):
 		i = skill_box
+	var hovered := i >= 0
+	if not hovered:
+		i = control.pinned_box()  # touch: shown without a pointer; tooltips only while it is pointed at
 	skill_box = i
 	if TooltipService.hud_blocked:
 		return
-	if i >= 0:
+	if hovered:
 		var r := control.box_rect(i)
 		var c := control.roster[i]
 		var ml := control.to_list(m)  # crew list coordinates

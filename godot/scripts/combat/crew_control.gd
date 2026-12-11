@@ -33,6 +33,11 @@ var hovered_door := -1  # door of the player ship under the pointer (only with n
 var hovered_box := -1  # crew list entry under the pointer
 var hovered_button := -1  # 0 = save stations, 1 = return to stations
 var power_box := -1  # crew box whose skill shape (and LOCKDOWN button) is shown
+## Touch UI [ours]: the crew member a single tap selected (crew box or sprite; TouchGestures). While it is the only
+## selected crew its skill panel stays open (`pinned_box`), so its LOCKDOWN button can be tapped. A drag box /
+## held-finger toggle selection clears it (multi-selection: no pinned panel).
+var pin_crew: CrewMember = null
+var pin_allowed := true  # main.gd: false while the touch selection mode is off (a run box / map / ship screen)
 var hover_ship: ShipState = null  # ship / room under the pointer (own ship first)
 var hover_room := -1
 var highlight_cleared := false  # right click hides the room highlight until the next move
@@ -200,7 +205,7 @@ func pointer_moved(screen: Vector2, armed := false) -> void:
 		power_box = bi
 	elif power_box < 0 or power_box >= roster.size() \
 			or not CrewList.skill_rect(box_rect(power_box), roster[power_box].has_power()).has_point(to_list(screen)):
-		power_box = -1
+		power_box = pinned_box()  # touch: the pinned panel stays (no finger = no hover)
 	if frozen or armed:
 		return
 	potential.clear()
@@ -427,10 +432,22 @@ func power_button_rect(i: int) -> Rect2:
 
 ## Crew box whose LOCKDOWN button is under the pointer (its skill shape is shown), or -1.
 func power_button_at(screen: Vector2) -> int:
-	if power_box >= 0 and power_box < roster.size() and roster[power_box].has_power() \
-			and power_button_rect(power_box).has_point(to_list(screen)):
-		return power_box
+	var i := power_box if power_box >= 0 else pinned_box()  # touch: a press may come before its landing motion
+	if i >= 0 and i < roster.size() and roster[i].has_power() and power_button_rect(i).has_point(to_list(screen)):
+		return i
 	return -1
+
+
+## Touch UI [ours]: crew box whose skill panel is pinned open — `pin_crew` while it is the only selected crew (and
+## the selection mode is on) — or -1. Always -1 on PC.
+func pinned_box() -> int:
+	if not TooltipService.touch or not pin_allowed or pin_crew == null or not pin_crew.selected \
+			or not controllable(pin_crew):
+		return -1
+	var sel := selected_crew()
+	if sel.size() != 1 or sel[0] != pin_crew:
+		return -1
+	return roster.find(pin_crew)
 
 
 ## CrewMember::ActivatePower on the ship the crew stands on (CrewBox click / P).

@@ -313,6 +313,126 @@ func _multi_select(crew: Array) -> void:
 	check("  cancelled", [sel(), state()], [[], [false, false, false]])
 
 
+## Screen centre of crew box `i` / of its LOCKDOWN button (touch: the whole header slot of the skill panel).
+func box_pt(i: int) -> Vector2:
+	return cc.list_xf * cc.box_rect(i).get_center()
+
+
+func power_pt(i: int) -> Vector2:
+	return cc.list_xf * cc.power_button_rect(i).get_center()
+
+
+## [pinned box, CrewList's shown skill panel] after a frame (CrewList._process).
+func pin() -> Array:
+	await get_tree().process_frame
+	return [cc.pinned_box(), main.crew_list.skill_box]
+
+
+## Pinned skill panel [ours]: a tap selecting ONE crew (its box or its sprite) keeps that crew's skill panel (with the
+## LOCKDOWN button) open while it is the only selection; its button tap fires the power, closes the panel and ends the
+## selection (auto-pause lifted, a player's pause kept); multi-selections pin nothing.
+func _pinned_panel() -> void:
+	print("Pinned skill panel: single tapped crew keeps its panel (LOCKDOWN) open")
+	main.combat.paused = false
+	cc.deselect_all()
+	main._touch_selection_tick()
+	var cr := CrewMember.new("crystal", true)
+	var cr_room := free_room(me)
+	cr.place(me, cr_room, me.graph.find_slot(cr_room, cr))
+	me.crew.append(cr)
+	me.crew_changed()
+	cc.update_roster()
+	var ki := cc.roster.find(cr)
+	cr.reset_power()
+	check("crystal in the crew list, power ready", [ki >= 0, cr.power_ready()], [true, true])
+	check("  idle: no pinned panel", await pin(), [-1, -1])
+
+	tap(box_pt(ki))
+	check("tap the crystal's crew box: selected, auto-paused", [sel(), state()], [[ki], [true, true, true]])
+	check("  its skill panel pinned (no finger on screen)", await pin(), [ki, ki])
+	check("  LOCKDOWN button hit-testable with no finger down", cc.power_button_at(power_pt(ki)), ki)
+	tap(box_pt(0))
+	check("tap crew box 0: selection switches, panel follows", [sel(), await pin()], [[0], [0, 0]])
+	tap(scr(cr))
+	check("tap the crystal's sprite on the ship: selected + pinned", [sel(), await pin(), state()],
+		[[ki], [ki, ki], [true, true, true]])
+	check("  result", g.last_result, "switch")
+	var target := free_room(me)
+	tap(empty_point(me, target))
+	check("move order: crystal walks, selection over, panel closed, unpaused",
+		[cr.target_room, sel(), await pin(), state()], [target, [], [-1, -1], [false, false, false]])
+	check("  result", g.last_result, "move")
+
+	tap(scr(cr))
+	check("tap the crystal's sprite (nothing selected): selected + pinned", [sel(), await pin(), g.last_result],
+		[[ki], [ki, ki], "select"])
+	tap(power_pt(ki))
+	check("tap the pinned LOCKDOWN button: power used", [cr.power_ready(), LockdownRule.room_locked(me, cr.room)], [false, true])
+	check("  panel closed, selection over, resumed", [sel(), await pin(), state()], [[], [-1, -1], [false, false, false]])
+	check("  result", g.last_result, "power_end")
+
+	tap(box_pt(ki))
+	check("not ready: select + pin again", [sel(), await pin()], [[ki], [ki, ki]])
+	tap(power_pt(ki))
+	check("  tap LOCKDOWN while charging: nothing fires, selection and panel kept", [sel(), await pin(), state()],
+		[[ki], [ki, ki], [true, true, true]])
+	main.touch_cancel()
+	check("  CANCEL closes it", [sel(), await pin()], [[], [-1, -1]])
+
+	print("Pinned LOCKDOWN with the player's pause: it stays paused")
+	cr.reset_power()
+	tap(main.touch_buttons.rect_of("pause").get_center())
+	tap(box_pt(ki))
+	check("player-paused, crystal selected + pinned", [state(), await pin()], [[true, true, true], [ki, ki]])
+	tap(power_pt(ki))
+	check("  LOCKDOWN: fired, panel closed, still paused", [cr.power_ready(), sel(), await pin(), state()],
+		[false, [], [-1, -1], [true, false, false]])
+	tap(main.touch_buttons.rect_of("pause").get_center())
+	check("  PAUSE resumes", state(), [false, false, false])
+
+	print("Long press on the pinned LOCKDOWN button: its tooltip, the lift fires it")
+	cr.reset_power()
+	tap(box_pt(ki))
+	_touch(0, power_pt(ki), true)
+	TooltipService.debug_pointer = power_pt(ki)  # headless: the finger's position for the tooltip pointer
+	await wait(0.5)
+	check("  finger held on the button: LOCKDOWN tooltip shown, panel still pinned",
+		[TooltipService.shown.get("kind", &""), cc.pinned_box()], [&"button", ki])
+	TooltipService.debug_pointer = null
+	_touch(0, power_pt(ki), false)
+	_move(TooltipService.OFF_SCREEN)
+	main._touch_selection_tick()
+	check("  lift: fired, closed, resumed", [cr.power_ready(), sel(), await pin(), state()],
+		[false, [], [-1, -1], [false, false, false]])
+
+	print("Multi-selection pins nothing")
+	var a := scr(cr)
+	ctrl(true)
+	await get_tree().process_frame
+	var lo := a - Vector2(14, 14)
+	var hi := a + Vector2(14, 14)
+	_move(lo, MOUSE_BUTTON_MASK_LEFT)
+	_button(lo, MOUSE_BUTTON_LEFT, true)
+	_move(lo + Vector2(5, 5), MOUSE_BUTTON_MASK_LEFT)
+	_move(hi, MOUSE_BUTTON_MASK_LEFT)
+	_button(hi, MOUSE_BUTTON_LEFT, false)
+	_move(TooltipService.OFF_SCREEN)
+	main._touch_selection_tick()
+	check("Ctrl box around the crystal only: selected, no pinned panel", [sel(), await pin(), g.last_result],
+		[[ki], [-1, -1], "box"])
+	tap(box_pt(0))
+	check("  Ctrl + tap crew box 0: toggled in, no pinned panel", [sel().size(), await pin()], [2, [-1, -1]])
+	tap(box_pt(0))
+	check("  Ctrl + tap it again: one crew left, still no pinned panel (a toggle, not a tap select)",
+		[sel(), await pin()], [[ki], [-1, -1]])
+	ctrl(false)
+	await get_tree().process_frame
+	tap(box_pt(0))
+	check("  plain tap crew box 0: selection switches, pinned", [sel(), await pin()], [[0], [0, 0]])
+	main.touch_cancel()
+	check("  cancelled", [sel(), await pin(), state()], [[], [-1, -1], [false, false, false]])
+
+
 ## Waits `s` seconds of real time (headless frames may run faster than the clock; TouchGestures uses real time).
 func wait(s: float) -> void:
 	var end := Time.get_ticks_msec() + int(s * 1000.0)
@@ -737,6 +857,7 @@ func _run() -> void:
 
 	await _held_finger(crew)
 	await _multi_select(crew)
+	await _pinned_panel()
 	await _boarders_on_enemy(enemy)
 
 	print("PC profile unchanged: left drag = box, right press = move order, no buttons")
@@ -767,5 +888,7 @@ func _run() -> void:
 	_button(scr(crew[2]), MOUSE_BUTTON_LEFT, false)
 	check("  PC Ctrl + click crew 2: plain select (no toggle)", sel(), [2])
 	ctrl(false)
+	cc.pin_crew = cc.roster[2]
+	check("  PC: no pinned skill panel", cc.pinned_box(), -1)
 
 	print("\n%s" % ("test_touch_gestures: ALL OK" if fails == 0 else "%d FAILURES" % fails))

@@ -12,7 +12,8 @@ extends RefCounted
 ##   mind control) puts main.gd in selection mode (auto-pause + CANCEL button, `main._touch_selection_tick`).
 ##   With crew selected (`finger_release`):
 ##     tap a crew sprite / crew box  -> that crew becomes the selection (tapping exactly the selection = cancel)
-##     tap the LOCKDOWN button       -> crew power (selection kept)
+##     tap the LOCKDOWN button       -> crew power (selection kept; the pinned panel's button of a single tapped
+##                                      crew: the selection ends, see below)
 ##     tap a HUD control             -> the control acts (power, doors buttons ...); selection kept
 ##     tap a door                    -> door toggles; selection kept
 ##     tap a room                    -> the selected crew aboard that ship walk there (the PC right click), selection
@@ -25,6 +26,10 @@ extends RefCounted
 ##     tap an own room               -> as PC (bombs / mind control may target it), else nothing, still armed
 ##     tap empty space (no room)     -> cancel (disarm); not while a beam's first point is placed
 ##   With nothing selected: tap a door = toggle, tap a crew = select (mode starts), tap the floor = nothing.
+##   Pinned skill panel [ours]: a tap selecting ONE crew (its box or its sprite; `select` / `switch`) sets
+##   CrewControl.pin_crew, so that crew's crew-list skill panel (LOCKDOWN button) stays open while it is the only
+##   selection; a tap on that button activates the power and, if it fired, ends the selection (panel closed, the
+##   auto-pause ends). Drag box / held-finger toggles clear the pin.
 
 ##
 ## Held finger = − (temporary power mode, TouchPowerToggle): the first finger (index 0) resting — down for ≥ HOLD_MS
@@ -180,6 +185,7 @@ func _box_finish(screen: Vector2) -> bool:
 	if not crew.potential.is_empty() and _armed() and disarm.is_valid():
 		disarm.call()
 	crew.select_potential(false)
+	crew.pin_crew = null  # a box selection pins no skill panel (even of a single crew)
 	crew.potential.clear()  # the lifted finger hovers nothing
 	crew._apply_hover()
 	last_result = "box"
@@ -244,8 +250,13 @@ func finger_release(screen: Vector2) -> void:
 	crew.pointer_moved(screen, false)  # hover at the lift point (the finger may not have sent a motion)
 	var pb := crew.power_button_at(screen)
 	if pb >= 0:
-		crew.activate_power(crew.roster[pb])
+		var pinned := crew.pinned_box() == pb
 		last_result = "power"
+		if crew.activate_power(crew.roster[pb]) and pinned:
+			# The pinned panel's button (single tapped crew): the power is the action, so the selection ends
+			# (panel closed; main's selection mode unpauses if it paused).
+			crew.deselect_all()
+			last_result = "power_end"
 		return
 	var on_box := crew.box_at(screen) >= 0
 	var hud := not on_box and _hud(screen)
@@ -253,6 +264,7 @@ func finger_release(screen: Vector2) -> void:
 		var tc := crew.crew_at(screen)
 		if tc != null:
 			crew.toggle_selected(tc)  # held finger / Ctrl + crew = add / remove (selection mode follows)
+			crew.pin_crew = null  # multi-selection: no pinned skill panel
 			last_result = "toggle"
 			return
 	var sel := crew.selected_crew()
@@ -265,6 +277,7 @@ func finger_release(screen: Vector2) -> void:
 			return
 		crew.select_potential(false)
 		last_result = "select" if not crew.selected_crew().is_empty() else ""
+		_pin_single()
 		return
 	# Crew selection mode.
 	if not crew.potential.is_empty() and not hud:
@@ -275,6 +288,7 @@ func finger_release(screen: Vector2) -> void:
 		else:
 			crew.select_potential(false)
 			last_result = "switch"
+			_pin_single()
 		return
 	if hud:
 		return
@@ -292,6 +306,12 @@ func finger_release(screen: Vector2) -> void:
 		last_result = "move"
 	else:
 		last_result = "no_move"
+
+
+## A tap selected crew (box or sprite): a single crew gets its skill panel pinned open (CrewControl.pinned_box).
+func _pin_single() -> void:
+	var sel := crew.selected_crew()
+	crew.pin_crew = sel[0] if sel.size() == 1 else null
 
 
 ## [ship, room] under a screen point (own ship first), or [].
