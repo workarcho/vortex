@@ -26,7 +26,7 @@ extends RefCounted
 ##     tap an own room               -> as PC (bombs / mind control may target it), else nothing, still armed
 ##     tap empty space (no room)     -> cancel (disarm); not while a beam's first point is placed
 ##   With nothing selected: tap a door = toggle, tap a crew = select (mode starts), tap the floor = nothing.
-##   Pinned skill panel [ours]: a tap selecting ONE crew (its box or its sprite; `select` / `switch`) sets
+##   Pinned skill panel [ours]: a tap selecting ONE crew from its crew-list box (`select` / `switch`; not a sprite tap) sets
 ##   CrewControl.pin_crew, so that crew's crew-list skill panel (LOCKDOWN button) stays open while it is the only
 ##   selection; a tap on that button activates the power and, if it fired, ends the selection (panel closed, the
 ##   auto-pause ends). Drag box / held-finger toggles clear the pin.
@@ -277,7 +277,7 @@ func finger_release(screen: Vector2) -> void:
 			return
 		crew.select_potential(false)
 		last_result = "select" if not crew.selected_crew().is_empty() else ""
-		_pin_single()
+		_pin_single(on_box)
 		return
 	# Crew selection mode.
 	if not crew.potential.is_empty() and not hud:
@@ -288,7 +288,7 @@ func finger_release(screen: Vector2) -> void:
 		else:
 			crew.select_potential(false)
 			last_result = "switch"
-			_pin_single()
+			_pin_single(on_box)
 		return
 	if hud:
 		return
@@ -308,10 +308,11 @@ func finger_release(screen: Vector2) -> void:
 		last_result = "no_move"
 
 
-## A tap selected crew (box or sprite): a single crew gets its skill panel pinned open (CrewControl.pinned_box).
-func _pin_single() -> void:
+## A tap selected crew: a single crew picked from its crew-list box gets its skill panel pinned open
+## (CrewControl.pinned_box); a tap on the sprite in the ship selects without pinning.
+func _pin_single(from_box: bool) -> void:
 	var sel := crew.selected_crew()
-	crew.pin_crew = sel[0] if sel.size() == 1 else null
+	crew.pin_crew = sel[0] if from_box and sel.size() == 1 else null
 
 
 ## [ship, room] under a screen point (own ship first), or [].

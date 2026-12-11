@@ -328,7 +328,7 @@ func pin() -> Array:
 	return [cc.pinned_box(), main.crew_list.skill_box]
 
 
-## Pinned skill panel [ours]: a tap selecting ONE crew (its box or its sprite) keeps that crew's skill panel (with the
+## Pinned skill panel [ours]: a tap selecting ONE crew from its crew-list box (not its sprite) keeps that crew's skill panel (with the
 ## LOCKDOWN button) open while it is the only selection; its button tap fires the power, closes the panel and ends the
 ## selection (auto-pause lifted, a player's pause kept); multi-selections pin nothing.
 func _pinned_panel() -> void:
@@ -354,8 +354,8 @@ func _pinned_panel() -> void:
 	tap(box_pt(0))
 	check("tap crew box 0: selection switches, panel follows", [sel(), await pin()], [[0], [0, 0]])
 	tap(scr(cr))
-	check("tap the crystal's sprite on the ship: selected + pinned", [sel(), await pin(), state()],
-		[[ki], [ki, ki], [true, true, true]])
+	check("tap the crystal's sprite on the ship: selected, no pinned panel", [sel(), await pin(), state()],
+		[[ki], [-1, -1], [true, true, true]])
 	check("  result", g.last_result, "switch")
 	var target := free_room(me)
 	tap(empty_point(me, target))
@@ -364,7 +364,12 @@ func _pinned_panel() -> void:
 	check("  result", g.last_result, "move")
 
 	tap(scr(cr))
-	check("tap the crystal's sprite (nothing selected): selected + pinned", [sel(), await pin(), g.last_result],
+	check("tap the crystal's sprite (nothing selected): selected, not pinned", [sel(), await pin(), g.last_result],
+		[[ki], [-1, -1], "select"])
+	cc.deselect_all()
+	main._touch_selection_tick()
+	tap(box_pt(ki))
+	check("tap the crystal's crew box: selected + pinned", [sel(), await pin(), g.last_result],
 		[[ki], [ki, ki], "select"])
 	tap(power_pt(ki))
 	check("tap the pinned LOCKDOWN button: power used", [cr.power_ready(), LockdownRule.room_locked(me, cr.room)], [false, true])
