@@ -355,8 +355,11 @@ func tick(f: float, weapons_crew_level: int, hacked := false, rate := 1.0) -> vo
 			if charge_level < charge_levels():
 				charge = 0.0
 	else:
-		# Unpowered (ProjectileFactory::Update): a full timer first drops one stored level; the timer
-		# drains at 0.375/factor; once it is empty every stored level and the chain boost are lost.
+		# Unpowered (ProjectileFactory::Update): the queued shots of a volley are deleted (no more shots
+		# leave) and SetPowered(false) stops the firing animation; a full timer first drops one stored level; the
+		# timer drains at 0.375/factor; once it is empty every stored level and the chain boost are lost.
+		queued_shots = 0
+		fire_anim = -1.0
 		if charge <= 0.0:
 			charge = 0.0
 			charge_level = 0

@@ -81,6 +81,7 @@ func _run() -> void:
 	test_chain()
 	test_charge()
 	test_charge_volley_timing()
+	test_unpowered_art()
 	test_flak()
 	test_beam()
 	test_bomb()
@@ -259,6 +260,57 @@ func test_charge_volley_timing() -> void:
 	if m.get("mirror", false):
 		want = -want
 	check("second shot from the next barrel (charge 5)", p1 - p0, want)
+
+
+## Unpowered weapons (ProjectileFactory::Update calls SetChargedLevel every frame, powered or not): the art follows
+## the draining charge instead of jumping to frame 0; a charge weapon drops one stored level at once (one light
+## less) and loses the rest when the timer empties; the queued shots of a volley are deleted and the firing
+## animation stops (SetPowered(false)).
+func test_unpowered_art() -> void:
+	print("\nUnpowered weapons: art follows the draining charge")
+	var w := weapon("LASER_BURST_1")  # 12 frames, charged 5
+	charge(w, 20.0)
+	check("charged: charged frame", WeaponArt.frame_index(w, 0), 5)
+	w.powered = false
+	w.tick(F, 0)
+	check("depowered: one step drained, frame 4 (not 0)", WeaponArt.frame_index(w, 0), 4)
+	var frames := [4]
+	while w.charge > 0.0:
+		w.tick(F, 0)
+		var f := WeaponArt.frame_index(w, 0)
+		if f != frames[-1]:
+			frames.append(f)
+	check("  frames while draining", frames, [4, 3, 2, 1, 0])
+	var half := weapon("LASER_BURST_1")
+	charge(half, half.max_charge(0) * 0.62)
+	half.powered = false
+	check("charging at 62 % then depowered: still frame 3", WeaponArt.frame_index(half, 0), 3)
+	var cw := weapon("LASER_CHARGEGUN_PLAYER")
+	charge(cw, 12.0)
+	check("charge laser full: charged frame, 2 lights", [WeaponArt.frame_index(cw, 0), cw.shown_boost_level()], [5, 1])
+	cw.powered = false
+	cw.tick(F, 0)
+	check("depowered: one level dropped (1 light), bar draining", [WeaponArt.frame_index(cw, 0), cw.shown_boost_level()],
+		[4, 0])
+	charge_unpowered(cw, 0.5)
+	check("  0.5 s later: bar lower, light kept", [WeaponArt.frame_index(cw, 0) < 4, cw.shown_boost_level()], [true, 0])
+	charge_unpowered(cw, 1.0)
+	check("  timer empty: frame 0, no lights", [WeaponArt.frame_index(cw, 0), cw.shown_boost_level()], [0, -1])
+	# Mid-volley: the remaining shots are deleted and the animation stops.
+	var v := weapon("LASER_CHARGEGUN_2")
+	v.charge_level = 4
+	v.charge = v.max_charge(0)
+	v.start_volley(rng)
+	v.after_fire()
+	var shots := 0
+	for i in 20:  # 1/3 s: shots 1 (1/13 s) and 2 (4/13 s) have left, 3 (7/13 s) has not
+		shots += v.tick_volley(1.0 / 60.0)
+	v.powered = false
+	v.tick(F, 0)
+	for i in 60:
+		shots += v.tick_volley(1.0 / 60.0)
+	check("volley depowered after 1/3 s: 2 shots, then none; animation stopped", [shots, v.queued_shots, v.fire_anim],
+		[2, 0, -1.0])
 
 
 func test_flak() -> void:

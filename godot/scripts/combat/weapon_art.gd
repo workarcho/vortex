@@ -18,9 +18,8 @@ static func frame_index(w: WeaponState, weapons_crew_level: int) -> int:
 	if w.fire_anim >= 0.0:  # firing: chargedFrame .. last frame over fire_time (charge weapons stop it early)
 		var t := w.fire_anim / maxf(w.fire_time(), 0.001)
 		return clampi(cf + int(t * float(n - cf)), 0, n - 1)
-	if not w.powered:
-		return 0
-	# SetChargedLevel(timer / cooldown). A charge weapon's timer restarts after every stored level but the last,
+	# SetChargedLevel(timer / cooldown) runs every frame, powered or not (ProjectileFactory::Update): an unpowered
+	# weapon's art follows its draining charge (SetPowered(false) only resets to frame 0 for that one frame). A charge weapon's timer restarts after every stored level but the last,
 	# so its art refills 0 .. chargedFrame − 1 for each level and shows chargedFrame only when full.
 	var r := w.ratio(weapons_crew_level)
 	return cf if r >= 1.0 else clampi(int(r * cf), 0, n - 1)

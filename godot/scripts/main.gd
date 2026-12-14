@@ -4762,7 +4762,7 @@ func _player_crew_left() -> bool:
 #   [--difficulty=easy|normal|hard]
 #   [--autofire] [--aim=WEAPON:ROOM,...[@S]]  (simulates tapping the weapon, then the room; @S: S s after start;
 #    WEAPON:me:ROOM = own room (bombs), WEAPON:ROOM>ROOM = beam from one room toward another)
-#   [--arm=WEAPON] (leaves a weapon armed)  [--depower=WEAPON]
+#   [--arm=WEAPON] (leaves a weapon armed)  [--depower=WEAPON[@S]]
 #   [--arm-system=send|return|hack|mind[:ROOM][@S]] (arms the teleporter / hacking / mind control; ROOM: then clicks it)
 #   [--move-crew=INDEX:ROOM] (repeatable; player crew order)  [--select-crew=INDEX,INDEX]
 #   [--board=me|enemy:N[:ROOM]] (repeatable; N crew of the other side appear aboard)  [--board-race=RACE]
@@ -5188,7 +5188,13 @@ func _handle_cli() -> void:
 		elif a == "--autofire":
 			weapon_control.toggle_autofire()
 		elif a.begins_with("--depower="):
-			weapon_control.depower(int(a.trim_prefix("--depower=")) - 1)
+			# --depower=WEAPON[@S]: click the weapon's box to depower it, at once or S s after start
+			var dv := a.trim_prefix("--depower=").split("@")
+			var dep := func(): weapon_control.depower(int(dv[0]) - 1)
+			if dv.size() > 1:
+				scheduled.append([float(dv[1]), dep])
+			else:
+				dep.call()
 		elif a.begins_with("--aim="):
 			# WEAPON:ROOM (enemy room), WEAPON:me:ROOM (own room: bombs), WEAPON:ROOM>ROOM (beam from the
 			# centre of the first room toward the centre of the second, full length); a trailing @S aims S seconds
