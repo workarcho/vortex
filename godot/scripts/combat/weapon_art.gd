@@ -15,13 +15,13 @@ static func frame_index(w: WeaponState, weapons_crew_level: int) -> int:
 	var ff: int = int(a.fire_frame)
 	if w.beam_level >= 0.0:  # SetFireLevel: fireFrame .. last frame along the sweep
 		return clampi(int(float(n - 1 - ff) * w.beam_level + ff), 0, n - 1)
-	if w.fire_anim >= 0.0:  # firing: chargedFrame .. last frame over fire_time
+	if w.fire_anim >= 0.0:  # firing: chargedFrame .. last frame over fire_time (charge weapons stop it early)
 		var t := w.fire_anim / maxf(w.fire_time(), 0.001)
 		return clampi(cf + int(t * float(n - cf)), 0, n - 1)
 	if not w.powered:
 		return 0
-	if w.charge_levels() >= 2 and w.charge_level >= 1:
-		return cf
+	# SetChargedLevel(timer / cooldown). A charge weapon's timer restarts after every stored level but the last,
+	# so its art refills 0 .. chargedFrame − 1 for each level and shows chargedFrame only when full.
 	var r := w.ratio(weapons_crew_level)
 	return cf if r >= 1.0 else clampi(int(r * cf), 0, n - 1)
 
@@ -117,6 +117,16 @@ static func draw(ci: CanvasItem, w: WeaponState, mount: Dictionary, at: Vector2,
 		var r := w.ratio(weapons_crew_level)
 		if glow and r > 0.0:
 			ci.draw_texture_rect(glow, Rect2(Vector2.ZERO, glow.get_size()), false, Color(modulate, modulate.a * r))
+	# boostAnim (<boost>: charge weapons' lit barrels / chain lights): frame = level − 1, drawn while ≥ 0, over the
+	# art in the same frame space (mirrored with it); frozen while the firing animation plays (SetBoostLevel).
+	var boost_name: String = a.get("boost", "")
+	var bl := -1 if force_visual else w.shown_boost_level()
+	if boost_name != "" and bl >= 0:
+		var ba := FtlData.anim(boost_name)
+		if not ba.is_empty():
+			var bf: Array = ba.frames
+			var bsrc: Rect2 = bf[clampi(bl, 0, bf.size() - 1)]
+			ci.draw_texture_rect_region(ba.texture, Rect2(Vector2.ZERO, bsrc.size), bsrc, modulate)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -168,11 +178,18 @@ static func draw_charge_bar(ci: CanvasItem, w: WeaponState, mount: Dictionary, a
 
 
 ## Where the weapon's shots start (GetFireLocation; missiles 16 px further along the firing heading).
-static func fire_location(ship: ShipState, w: WeaponState) -> Vector2:
+## `shot`: index of the shot in its volley, in firing order. A charge weapon's later shots leave
+## shot × iChargeOffset (<firePoint charge>) px further along −x of the strip (mirrored / rotated with it), one
+## barrel each (ProjectileFactory::Update: offset = targets still to queue × iChargeOffset; the queue pops last-in first).
+static func fire_location(ship: ShipState, w: WeaponState, shot := 0) -> Vector2:
 	var i := w.mount_index
 	if i >= ship.mounts.size():
 		return ship.mount_position(i)
-	var p := ship.mount_position(i) + fire_vector(ship.mounts[i], w.anim)
+	var a := w.anim
+	if w.charge_levels() >= 2 and shot > 0 and int(a.get("charge_offset", 0)) != 0:
+		a = a.duplicate()
+		a.fire_point = Vector2(a.fire_point) - Vector2(shot * int(a.charge_offset), 0)
+	var p := ship.mount_position(i) + fire_vector(ship.mounts[i], a)
 	if w.bp.get("type", "") == "MISSILES":
 		p += Vector2.from_angle(deg_to_rad(ship.fire_heading)) * MISSILE_LAUNCH_OFFSET
 	return p

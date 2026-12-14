@@ -4760,7 +4760,7 @@ func _player_crew_left() -> bool:
 #   [--player-ship=NAME] [--enemy-ship=NAME] [--weapons=PRESET] [--player-weapons=WEAPON,WEAPON]
 #   (scenario flags: read once per run, before the scene is built; see _parse_scenario_cli)
 #   [--difficulty=easy|normal|hard]
-#   [--autofire] [--aim=WEAPON:ROOM,...]  (simulates tapping the weapon, then the room;
+#   [--autofire] [--aim=WEAPON:ROOM,...[@S]]  (simulates tapping the weapon, then the room; @S: S s after start;
 #    WEAPON:me:ROOM = own room (bombs), WEAPON:ROOM>ROOM = beam from one room toward another)
 #   [--arm=WEAPON] (leaves a weapon armed)  [--depower=WEAPON]
 #   [--arm-system=send|return|hack|mind[:ROOM][@S]] (arms the teleporter / hacking / mind control; ROOM: then clicks it)
@@ -5191,21 +5191,28 @@ func _handle_cli() -> void:
 			weapon_control.depower(int(a.trim_prefix("--depower=")) - 1)
 		elif a.begins_with("--aim="):
 			# WEAPON:ROOM (enemy room), WEAPON:me:ROOM (own room: bombs), WEAPON:ROOM>ROOM (beam from the
-			# centre of the first room toward the centre of the second, full length)
-			for pair in a.trim_prefix("--aim=").split(","):
-				var p := pair.split(":")
-				weapon_control.select(int(p[0]) - 1)
-				if p.size() >= 3 and p[1] == "me":
-					weapon_control.aim_at(player_space.ship, int(p[2]))
-				elif ">" in p[1]:
-					var rr := p[1].split(">")
-					var e := enemy_space.ship
-					var c := e.room_rect(int(rr[0])).get_center()
-					var w := weapon_control.weapon(int(p[0]) - 1)
-					var dir := (e.room_rect(int(rr[1])).get_center() - c).normalized()
-					weapon_control.aim_beam(e, c, c + dir * float(w.bp.get("length", 0)) if w else c)
-				else:
-					weapon_control.aim_at(enemy_space.ship, int(p[1]))
+			# centre of the first room toward the centre of the second, full length); a trailing @S aims S seconds
+			# after start (e.g. a charge weapon once it has stored several levels)
+			var aim_v := a.trim_prefix("--aim=").split("@")
+			var aim := func():
+				for pair in aim_v[0].split(","):
+					var p := pair.split(":")
+					weapon_control.select(int(p[0]) - 1)
+					if p.size() >= 3 and p[1] == "me":
+						weapon_control.aim_at(player_space.ship, int(p[2]))
+					elif ">" in p[1]:
+						var rr := p[1].split(">")
+						var e := enemy_space.ship
+						var c := e.room_rect(int(rr[0])).get_center()
+						var w := weapon_control.weapon(int(p[0]) - 1)
+						var dir := (e.room_rect(int(rr[1])).get_center() - c).normalized()
+						weapon_control.aim_beam(e, c, c + dir * float(w.bp.get("length", 0)) if w else c)
+					else:
+						weapon_control.aim_at(enemy_space.ship, int(p[1]))
+			if aim_v.size() > 1:
+				scheduled.append([float(aim_v[1]), aim])
+			else:
+				aim.call()
 		elif a.begins_with("--deploy="):
 			# --deploy=SLOT[,SLOT][@S]: click the player's drone boxes (1-based), at once or after S s
 			var v := a.trim_prefix("--deploy=").split("@")

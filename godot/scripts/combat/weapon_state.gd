@@ -29,6 +29,7 @@ var volley_target: ShipState = null
 var volley_point := Vector2.ZERO
 var volley_points: Array[Vector2] = []  # one point per shot (enemy AI: a different room each); empty = all at volley_point
 var volley_shot := 0  # index of the next shot of the volley
+var volley_size := 0  # shots of the current volley (charge weapons: the stored levels fired; sets the animation's end)
 var charge_level := 0  # multi-charge weapons (chargeLevels >= 2): completed charge levels
 var boost_level := 0  # chain weapons (<boost>): volleys fired in a row (rules/weapons.md "Chain")
 var current_ship: ShipState = null  # ProjectileFactory::currentShipTarget (the ship's target ship, set_current_ship)
@@ -36,6 +37,7 @@ var anim := {}  # FtlData.weapon_anim: {length, charged_frame, fire_frame, fire_
 # Visual state only (read by ShipView / WeaponArt; rules/weapon_visuals.md "Weapon mounts")
 var fire_anim := -1.0  # s into the firing animation (chargedFrame -> last frame over fire_time); -1 = idle
 var beam_level := -1.0  # beam being swept: fraction done (WeaponAnimation::SetFireLevel); -1 = none
+var vis_boost_level := -1  # boostAnim frame frozen while the firing animation plays (SetBoostLevel is ignored then)
 # Artillery (rules/artillery.md): the system's own ProjectileFactory; its charge time is scaled by
 # cooldown_modifier = 1.5 - 0.25 x artillery power (SetCooldownModifier keeps the charge fraction).
 var is_artillery := false
@@ -56,18 +58,75 @@ func fire_time() -> float:
 	return 0.25
 
 
+## WeaponAnimation::iChargeLevels: the blueprint chargeLevels for a charge weapon that is not a beam, else 0
+## (ProjectileFactory constructor).
+func anim_charge_levels() -> int:
+	return charge_levels() if charge_levels() >= 2 and not is_beam() else 0
+
+
+## Frames of the firing animation (chargedFrame .. last).
+func _fire_span() -> int:
+	return int(anim.length) - int(anim.charged_frame)
+
+
+## Charge weapons: frames of one shot's segment of the firing animation, (length − chargedFrame) / chargeLevels
+## (WeaponAnimation::Update "firingLength"). Shot k leaves on frame chargedFrame + k × segment + (fireFrame −
+## chargedFrame); with a segment < 2 a shot leaves on every frame change instead (rules/weapon_visuals.md).
+func fire_segment() -> int:
+	var l := anim_charge_levels()
+	return _fire_span() / l if l > 0 else _fire_span()
+
+
 ## Time from the start of the animation until the shot leaves (fireFrame frame).
 func first_shot_delay() -> float:
-	var span := float(int(anim.length) - int(anim.charged_frame))
+	var span := float(_fire_span())
 	if span <= 0.0:
 		return 0.0
+	if anim_charge_levels() > 0 and fire_segment() < 2:
+		return 1.0 / span * fire_time()
 	return float(int(anim.fire_frame) - int(anim.charged_frame)) / span * fire_time()
+
+
+## Time between two shots of a volley: one whole animation (it restarts while shots are queued), or for a charge
+## weapon one segment of the single animation that plays the whole volley.
+func shot_interval() -> float:
+	var span := _fire_span()
+	if anim_charge_levels() > 0 and span > 0:
+		return float(maxi(fire_segment(), 1)) / float(span) * fire_time()
+	return fire_time()
+
+
+## Length of one play of the firing animation. A charge weapon stops it (back to frame 0) once its frame passes
+## chargedFrame + (shots) × segment, i.e. right after the last fired barrel's segment; else it runs to the end.
+func fire_anim_end() -> float:
+	var span := _fire_span()
+	if anim_charge_levels() > 0 and span > 0:
+		return minf(float(maxi(volley_size, 1) * fire_segment() + 1) / float(span), 1.0) * fire_time()
+	return fire_time()
+
+
+## Live boostAnim level (ProjectileFactory::Update → SetBoostLevel): stored charge levels − 1 for a charge weapon,
+## chain boost level − 1 for a chain weapon; −1 = no lights.
+func boost_anim_level() -> int:
+	if charge_levels() >= 2:
+		return charge_level - 1
+	var b: Dictionary = bp.get("boost", {})
+	if not b.is_empty() and int(b.get("count", 0)) >= 1:
+		return boost_level - 1
+	return -1
+
+
+## boostAnim frame drawn now: frozen at its value from before the volley while the firing animation plays.
+func shown_boost_level() -> int:
+	return vis_boost_level if fire_anim >= 0.0 else boost_anim_level()
 
 
 ## Starts a volley: queues the shots and rolls a shared entry angle.
 ## `points`: optional per-shot target points (enemy AI); otherwise every shot goes to target_point.
 func start_volley(rng: RandomNumberGenerator, points: Array[Vector2] = []) -> void:
 	queued_shots = shots_this_volley()
+	volley_size = queued_shots
+	vis_boost_level = boost_anim_level()  # before the chain boost rises
 	shot_timer = first_shot_delay()
 	volley_entry_angle = float(rng.randi() % 360)
 	volley_target = target_ship
@@ -167,8 +226,9 @@ func current_charge_level(weapons_crew_level: int) -> int:
 func tick_volley(seconds: float) -> int:
 	if fire_anim >= 0.0:  # visual: the animation restarts while shots remain queued
 		fire_anim += seconds
-		if fire_anim >= fire_time():
-			fire_anim = fire_anim - fire_time() if queued_shots > 0 else -1.0
+		var end := fire_anim_end()
+		if fire_anim >= end:
+			fire_anim = fire_anim - end if queued_shots > 0 else -1.0
 	if queued_shots <= 0:
 		return 0
 	shot_timer -= seconds
@@ -176,7 +236,7 @@ func tick_volley(seconds: float) -> int:
 	while queued_shots > 0 and shot_timer <= 0.0:
 		n += 1
 		queued_shots -= 1
-		shot_timer += fire_time()
+		shot_timer += shot_interval()
 	return n
 
 

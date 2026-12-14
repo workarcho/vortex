@@ -80,6 +80,7 @@ func _run() -> void:
 	test_data()
 	test_chain()
 	test_charge()
+	test_charge_volley_timing()
 	test_flak()
 	test_beam()
 	test_bomb()
@@ -169,6 +170,95 @@ func test_charge() -> void:
 	print("Fire time of charge weapons")
 	check("charge laser fire time 1 s", w.fire_time(), 1.0)
 	check("bomb fire time 1 s", weapon("BOMB_1").fire_time(), 1.0)
+
+
+## Fires `w` with `levels` stored charges and steps the volley at 1/600 s; returns [shot times (s), animation end (s),
+## frames seen (distinct, in order), boostAnim levels seen while firing].
+func charge_volley(w: WeaponState, levels: int) -> Array:
+	w.charge_level = levels
+	w.charge = w.max_charge(0) if levels == w.charge_levels() else 0.0
+	w.start_volley(rng)
+	var times := []
+	var frames := []
+	var lights := []
+	var t := 0.0
+	var end := -1
+	var dt := 1.0 / 600.0
+	w.after_fire()
+	for i in 1200:
+		t += dt
+		for k in w.tick_volley(dt):
+			times.append(int(round(t * 100.0)))
+		if w.fire_anim < 0.0:
+			end = int(round(t * 100.0))
+			break
+		var f := WeaponArt.frame_index(w, 0)
+		if frames.is_empty() or frames[-1] != f:
+			frames.append(f)
+		if not lights.has(w.shown_boost_level()):
+			lights.append(w.shown_boost_level())
+	return [times, end, frames, lights]
+
+
+## Charge weapons fire their whole volley in ONE firing animation (WeaponAnimation::Update with iChargeLevels):
+## segment = (length − chargedFrame) / chargeLevels frames per shot, shot k on frame chargedFrame + k × segment +
+## (fireFrame − chargedFrame) (segment < 2: every frame change), 1 s for the whole strip; the animation stops when
+## its frame passes chargedFrame + shots × segment. The lit barrels (boostAnim) stay at the fired level meanwhile.
+func test_charge_volley_timing() -> void:
+	print("\nCharge weapon volley: one animation, one barrel segment per shot")
+	# chargelaser2 (LASER_CHARGEGUN_2, 4 levels): 18 frames, charged 5, fire 6 -> segment 3, 1/13 s per frame.
+	var w := weapon("LASER_CHARGEGUN_2")
+	check("chargelaser2 segment", [w.fire_segment(), w.anim.charge_offset, w.anim.boost], [3, 6, "chargelaser2_charge"])
+	var r := charge_volley(w, 1)
+	check("1 charge: shot at 1/13 s, stops at 4/13 s", [r[0], r[1]], [[8], 31])
+	check("  frames 5..8, lights 1", [r[2], r[3]], [[5, 6, 7, 8], [0]])
+	r = charge_volley(weapon("LASER_CHARGEGUN_2"), 2)
+	check("2 charges: shots 1/13, 4/13 s; stops 7/13 s", [r[0], r[1]], [[8, 31], 54])
+	r = charge_volley(weapon("LASER_CHARGEGUN_2"), 4)
+	check("4 charges: shots 1, 4, 7, 10 /13 s; whole strip 1 s", [r[0], r[1]], [[8, 31, 54, 77], 100])
+	check("  frames 5..17 once, lights stay 4", [r[2], r[3]], [range(5, 18), [3]])
+	# chargelaser (LASER_CHARGEGUN / _PLAYER, 2 levels): 12 frames, charged 5, fire 6 -> segment 3, 1/7 s per frame.
+	r = charge_volley(weapon("LASER_CHARGEGUN_PLAYER"), 1)
+	check("chargelaser 1 charge: shot 1/7 s, stops 4/7 s", [r[0], r[1]], [[14], 57])
+	r = charge_volley(weapon("LASER_CHARGEGUN"), 2)
+	check("chargelaser 2 charges: shots 1/7, 4/7 s, 1 s", [r[0], r[1]], [[14, 57], 100])
+	# chargeion (ION_CHARGEGUN, 3 levels): 11 frames, charged 1, fire 2 -> segment 3, 1/10 s per frame.
+	r = charge_volley(weapon("ION_CHARGEGUN"), 3)
+	check("chargeion 3 charges: shots 0.1, 0.4, 0.7 s", [r[0], r[1]], [[10, 40, 70], 100])
+	r = charge_volley(weapon("ION_CHARGEGUN"), 2)
+	check("chargeion 2 charges: stops 7/10 s", [r[0], r[1]], [[10, 40], 70])
+	# chargemissile (MISSILE_CHARGEGUN, 3 levels): 8 frames, charged 4 -> segment 1 (< 2): a shot per frame change.
+	r = charge_volley(weapon("MISSILE_CHARGEGUN"), 1)
+	check("chargemissile 1 charge: shot 1/4 s, stops 1/2 s", [r[0], r[1]], [[25], 50])
+	r = charge_volley(weapon("MISSILE_CHARGEGUN"), 3)
+	check("chargemissile 3 charges: shots 1/4, 2/4, 3/4 s", [r[0], r[1]], [[25, 50, 75], 100])
+	# Non-charge weapons unchanged: Burst Laser II restarts its 0.25 s animation per shot.
+	r = charge_volley(weapon("LASER_BURST_3"), 0)
+	check("burst laser II: shots every 0.25 s", r[0], [11, 36, 61])
+	# Charging art: the bar refills (frames 0 .. chargedFrame − 1) for every level; chargedFrame only when full.
+	w = weapon("LASER_CHARGEGUN_PLAYER")
+	charge(w, 2.75)
+	check("charging level 1: frame 2, no lights", [WeaponArt.frame_index(w, 0), w.shown_boost_level()], [2, -1])
+	charge(w, 2.8)
+	check("1 stored level: bar restarts at frame 0, 1 light", [WeaponArt.frame_index(w, 0), w.shown_boost_level()], [0, 0])
+	charge(w, 5.6)
+	check("full: charged frame 5, 2 lights", [WeaponArt.frame_index(w, 0), w.shown_boost_level()], [5, 1])
+	# Barrel per shot: the k-th shot leaves k × <firePoint charge> px along −x of the strip (rotated: −y on screen).
+	var me := ShipState.new("PLAYER_SHIP_STEALTH_3", true)
+	var cw: WeaponState = null
+	for x in me.weapons:
+		if x.charge_levels() >= 2:
+			cw = x
+	if cw == null:
+		check("stealth C has a charge weapon", false, true)
+		return
+	var m: Dictionary = me.mounts[cw.mount_index]
+	var p0 := WeaponArt.fire_location(me, cw, 0)
+	var p1 := WeaponArt.fire_location(me, cw, 1)
+	var want := Vector2(0, -5) if m.get("rotate", false) else Vector2(-5, 0)
+	if m.get("mirror", false):
+		want = -want
+	check("second shot from the next barrel (charge 5)", p1 - p0, want)
 
 
 func test_flak() -> void:

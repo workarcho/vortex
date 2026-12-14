@@ -23,7 +23,7 @@ const SHIP_FIELDS := ["ship_title", "hull", "max_hull", "shield_layers", "shield
 	"hostile", "cloak_fade", "clone_death_timer", "missiles_saved"]
 const WEAPON_SKIP := ["bp", "target_ship", "target_room", "target_point", "target_point2", "pending_points",
 	"queued_shots", "shot_timer", "volley_entry_angle", "volley_target", "volley_point", "volley_points",
-	"volley_shot", "anim", "fire_anim", "beam_level", "fire_when_ready"]
+	"volley_shot", "volley_size", "vis_boost_level", "anim", "fire_anim", "beam_level", "fire_when_ready"]
 const CREW_SKIP := ["path", "state", "task", "fire_tile", "selected", "hovered", "_crossing_door", "target",
 	"blocking_door", "fighting", "shared_spot", "shoot_timer", "shoot_goal", "punch_time", "punch_goal",
 	"punch_hit", "shots", "damage_done", "aim", "shoot_anim", "shot_frame_done", "shots_fired", "medbay_rate",

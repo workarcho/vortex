@@ -19,7 +19,7 @@ const PROJECTILE_CLASSES := ["Projectile", "PdsShot", "Beam", "Bomb"]
 ## ProjectileFactory::SaveState parts that ShipSave leaves out (targets, queued volley, WeaponAnimation).
 const WEAPON_FIELDS := ["target_ship", "target_room", "target_point", "target_point2", "pending_points",
 	"queued_shots", "shot_timer", "volley_entry_angle", "volley_target", "volley_point", "volley_points",
-	"volley_shot", "fire_anim", "beam_level", "fire_when_ready", "current_ship"]
+	"volley_shot", "volley_size", "vis_boost_level", "fire_anim", "beam_level", "fire_when_ready", "current_ship"]
 ## Drone properties not taken from the save (identity / power, handled by ShipSave.redeploy; stale target ids).
 const DRONE_SKIP := ["bp", "kind", "slot", "owner", "weapon", "rng", "powered", "bonus_power", "deployed", "crew",
 	"destroyed_timer", "hack_level", "hack_time", "target_id", "shot_at_id", "has_target", "target_type"]

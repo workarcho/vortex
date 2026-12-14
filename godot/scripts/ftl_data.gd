@@ -720,7 +720,7 @@ static func _mini_projectiles(b: String) -> Array:
 
 
 ## <weaponAnim name="..."> -> {length, charged_frame, fire_frame, fire_point, mount_point, charge_image,
-## sheet: {texture, frames: Array[Rect2], fw, fh}} (rules/weapon_visuals.md "Weapon mounts").
+## charge_offset, boost, sheet: {texture, frames: Array[Rect2], fw, fh}} (rules/weapon_visuals.md "Weapon mounts").
 func weapon_anim(anim_name: String) -> Dictionary:
 	var src := strip_comments(text("data/animations.xml") + text("data/dlcAnimations.xml"))
 	var re := RegEx.create_from_string("<weaponAnim\\s+name=\"" + anim_name + "\"\\s*>([\\s\\S]*?)</weaponAnim>")
@@ -739,6 +739,11 @@ func weapon_anim(anim_name: String) -> Dictionary:
 		"fire_point": Vector2(float(fp.get("x", "0")), float(fp.get("y", "0"))),
 		"mount_point": Vector2(float(mp.get("x", "0")), float(mp.get("y", "0"))),
 		"charge_image": tag_value(b, "chargeImage").strip_edges(),
+		# <firePoint charge="N">: iChargeOffset, px the fire point moves (−x in the strip) per later shot of a
+		# charge weapon's volley (rules/weapon_visuals.md "Charge weapons").
+		"charge_offset": int(fp.get("charge", "0")),
+		# <boost>: boostAnim, the charge / chain lights drawn over the art, frame = level − 1.
+		"boost": tag_value(b, "boost").strip_edges(),
 		"sheet": {},
 	}
 	var sheet := anim_sheet(tag_value(b, "sheet").strip_edges(), m.get_start())

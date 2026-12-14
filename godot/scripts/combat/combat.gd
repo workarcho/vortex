@@ -245,7 +245,7 @@ static func flak_point(center: Vector2, radius: int, r: RandomNumberGenerator) -
 
 func _add_projectile(from: Space, to: Space, w: WeaponState, point: Vector2, image := "", fake := false) -> void:
 	var p := Projectile.new()
-	p.setup(w, from, to, WeaponArt.fire_location(from.ship, w), point, image, fake)
+	p.setup(w, from, to, WeaponArt.fire_location(from.ship, w, maxi(w.volley_shot - 1, 0)), point, image, fake)
 	p.entry_angle = w.volley_entry_angle
 	from.world.add_child(p)
 	projectiles.append(p)
